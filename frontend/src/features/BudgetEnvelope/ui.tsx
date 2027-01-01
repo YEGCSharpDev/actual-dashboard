@@ -32,9 +32,9 @@ export const BudgetEnvelopeHealth: React.FC<BudgetEnvelopeHealthProps> = ({ sele
         if (isMounted) {
           setHealthData(response.healthData);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (isMounted) {
-          setError(err.message || 'Failed to load envelope health');
+          setError(err instanceof Error ? err.message : 'Failed to load envelope health');
         }
       } finally {
         if (isMounted) {

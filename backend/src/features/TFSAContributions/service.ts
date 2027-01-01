@@ -10,6 +10,14 @@ import type { TFSAYearToDateResponse, TFSAChartData, TFSAChartDataset } from '@s
 import { investmentConfig } from '../../../../shared/config/env.js';
 import { CENTS_TO_DOLLARS_OUTFLOW_POSITIVE } from '../../../../shared/constants/financial.js';
 
+interface TFSATransactionRow {
+  date: string | number | null;
+  amount: number;
+  category_name: string | null;
+  account_offbudget: number | null;
+  category_is_income: number | null;
+}
+
 export class TFSAContributionsService {
   constructor(private db: IDbClient = defaultDbClient) {}
 
@@ -42,7 +50,7 @@ export class TFSAContributionsService {
     const startDate = `${currentYear}0101`;
 
     // Query all relevant transactions for the current year
-    const transactions = await this.db.query(`
+    const transactions = await this.db.query<TFSATransactionRow>(`
       SELECT 
         t.date, 
         t.amount, 
@@ -57,7 +65,7 @@ export class TFSAContributionsService {
         AND t.date >= ?
     `, [startDate]);
 
-    const formatDate = (rawDate: any): string => {
+    const formatDate = (rawDate: string | number | null): string => {
       if (!rawDate) return '';
       const str = String(rawDate);
       if (str.length === 8) {
@@ -68,27 +76,29 @@ export class TFSAContributionsService {
 
     // Filter to TFSA expenses on-budget
     const tfsaTxns = transactions
-      .filter((t: any) => !t.category_is_income && !t.account_offbudget && tfsaCats.includes(t.category_name))
-      .map((t: any) => ({
+      .filter((t): t is TFSATransactionRow & { category_name: string } =>
+        !t.category_is_income && !t.account_offbudget && t.category_name !== null && tfsaCats.includes(t.category_name)
+      )
+      .map(t => ({
         date: formatDate(t.date),
         amount: t.amount / CENTS_TO_DOLLARS_OUTFLOW_POSITIVE,
         category: t.category_name
       }));
 
-    const ytdTotal = tfsaTxns.reduce((acc: number, t: any) => acc + t.amount, 0);
+    const ytdTotal = tfsaTxns.reduce((acc: number, t) => acc + t.amount, 0);
     const progressPct = ytdLimit > 0 ? Math.min(ytdTotal / ytdLimit, 1.0) : 0;
     const remainingLimit = Math.max(ytdLimit - ytdTotal, 0);
 
     const categories = tfsaCats.map(cat => {
-      const total = tfsaTxns.filter((t: any) => t.category === cat).reduce((acc: number, t: any) => acc + t.amount, 0);
+      const total = tfsaTxns.filter(t => t.category === cat).reduce((acc: number, t) => acc + t.amount, 0);
       return { name: cat, total };
     });
 
     // Build velocity chart
     let velocityChart: TFSAChartData | null = null;
     if (tfsaTxns.length > 0) {
-      tfsaTxns.sort((a: any, b: any) => a.date.localeCompare(b.date));
-      const dates = Array.from(new Set(tfsaTxns.map((t: any) => t.date)));
+      tfsaTxns.sort((a, b) => a.date.localeCompare(b.date));
+      const dates = Array.from(new Set(tfsaTxns.map(t => t.date)));
       const colors = ['#4f46e5', '#10b981', '#f59e0b', '#f43f5e'];
 
       const datasets: TFSAChartDataset[] = tfsaCats.map((cat, idx) => {
@@ -97,8 +107,8 @@ export class TFSAContributionsService {
 
         dates.forEach(date => {
           const dayAmount = tfsaTxns
-            .filter((t: any) => t.category === cat && t.date === date)
-            .reduce((acc: number, t: any) => acc + t.amount, 0);
+            .filter(t => t.category === cat && t.date === date)
+            .reduce((acc: number, t) => acc + t.amount, 0);
           runningSum += dayAmount;
           dataPoints.push(runningSum);
         });

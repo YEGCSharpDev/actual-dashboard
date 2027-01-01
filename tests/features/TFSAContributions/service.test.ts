@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TFSAContributionsService } from '../../../backend/src/features/TFSAContributions/service';
-import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient';
+import { TFSAContributionsService } from '../../../backend/src/features/TFSAContributions/service.js';
+import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient.js';
 import { investmentConfig } from '../../../../shared/config/env.js';
 
 // Mock the shared env config
@@ -40,7 +40,7 @@ describe('TFSAContributionsService', () => {
         tfsa: { totalRoom: 10000 }
       });
       
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([
         { date: '20240101', amount: -100000, category_name: 'Questrade TFSA', account_offbudget: 0, category_is_income: 0 },
         { date: '20240215', amount: -50000, category_name: 'Wealthsimple TFSA', account_offbudget: 0, category_is_income: 0 },
@@ -70,7 +70,7 @@ describe('TFSAContributionsService', () => {
         hasTFSA: true,
         tfsaTracking: ["Questrade TFSA"]
       });
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       
       queryMock.mockResolvedValue([
         { date: '20240101', amount: -100000, category_name: 'Questrade TFSA', account_offbudget: 1, category_is_income: 0 },

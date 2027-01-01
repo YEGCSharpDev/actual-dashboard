@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BudgetEnvelopeService } from '../../../backend/src/features/BudgetEnvelope/service';
-import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient';
+import { BudgetEnvelopeService } from '../../../backend/src/features/BudgetEnvelope/service.js';
+import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient.js';
 
 describe('BudgetEnvelope Service', () => {
   let mockDbClient: IDbClient;
@@ -15,7 +15,7 @@ describe('BudgetEnvelope Service', () => {
 
   describe('getEnvelopeHealth', () => {
     it('should calculate underfunded amounts for the current and two future months', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValueOnce([
         { month: '202406', underfunded: 50.50 },
         { month: '202408', underfunded: 100.00 }
@@ -49,7 +49,7 @@ describe('BudgetEnvelope Service', () => {
     });
 
     it('should handle December to January rollover correctly', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([{ month: '202412', underfunded: 10.00 }]);
 
       const selectedMonth = '2024-12';
@@ -64,7 +64,7 @@ describe('BudgetEnvelope Service', () => {
     });
 
     it('should handle empty result sets gracefully', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([]);
 
       const result = await service.getEnvelopeHealth('2024-06');
@@ -75,7 +75,7 @@ describe('BudgetEnvelope Service', () => {
     });
 
     it('should handle null values from the sum gracefully', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([{ underfunded: null }]);
 
       const result = await service.getEnvelopeHealth('2024-06');

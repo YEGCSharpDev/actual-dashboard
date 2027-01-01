@@ -17,12 +17,24 @@ export interface SpendingCategorySummary {
 }
 
 /**
+ * Represents a single transaction returned in the monthly spending payload.
+ */
+export interface MonthlySpendingTransaction {
+  id: string;
+  date: string;
+  amount: number;
+  payeeName: string;
+  categoryName: string;
+  is_income: boolean;
+}
+
+/**
  * Payload interface returned by the Monthly Spending endpoint.
  * Groups categorized aggregates of income and expense flows.
  */
 export interface MonthlySpendingPayload {
   /** List of transactions for the month */
-  transactions?: any[];
+  transactions?: MonthlySpendingTransaction[];
   /** Aggregated income transactions grouped by category */
   income: SpendingCategorySummary[];
   /** Aggregated expense transactions grouped by category */

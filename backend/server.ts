@@ -10,11 +10,9 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
-import { getDbPath, queryLocalDb, resetDbConnection } from './src/db/client.js';
+import { resetDbConnection } from './src/db/client.js';
 
-// @ts-ignore
-import api from '@actual-app/api';
-import AdmZip from 'adm-zip';
+import * as api from '@actual-app/api';
 
 import { parseMathInput } from '../shared/features/SafeMath/index.js';
 import { featureRouters } from './src/features/index.js';
@@ -72,8 +70,8 @@ async function _doSyncInternal(): Promise<void> {
     syncState.lastSyncTime = new Date();
     resetDbConnection(); // Invalidate cache and connections in case path changed
     console.log("Sync completed successfully!");
-  } catch (err: any) {
-    syncState.syncError = err.message || String(err);
+  } catch (err: unknown) {
+    syncState.syncError = err instanceof Error ? err.message : String(err);
     console.error("Sync failed:", syncState.syncError);
     
     // Future-proofing: Auto-detect schema mismatch and update the API client
@@ -86,6 +84,7 @@ async function _doSyncInternal(): Promise<void> {
         const { execSync } = await import('child_process');
         execSync('npm install @actual-app/api@latest', { stdio: 'inherit' });
         console.error("Successfully updated @actual-app/api. Restarting server...");
+        // eslint-disable-next-line n/no-process-exit -- Intentional exit so Docker/process manager restarts after auto-updating @actual-app/api
         process.exit(1); // Exit to allow process manager/Docker to restart the service with the new package
       } catch (updateErr) {
         console.error("Failed to auto-update @actual-app/api. Please run 'npm install @actual-app/api@latest' manually.", updateErr);
@@ -94,7 +93,9 @@ async function _doSyncInternal(): Promise<void> {
 
     try {
       await api.shutdown();
-    } catch (e) {}
+    } catch {
+      /* Ignore shutdown errors during sync failure recovery */
+    }
   }
 }
 

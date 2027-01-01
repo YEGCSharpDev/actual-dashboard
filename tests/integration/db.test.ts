@@ -1,31 +1,32 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import sqlite3 from 'sqlite3';
-import type { IDbClient } from '../../backend/src/infrastructure/db/IDbClient';
-import { MonthlySpendingService } from '../../backend/src/features/MonthlySpending/service';
+import Database from 'better-sqlite3';
+import type { IDbClient, SqlParam } from '../../backend/src/infrastructure/db/IDbClient.js';
+import { MonthlySpendingService } from '../../backend/src/features/MonthlySpending/service.js';
 
 class InMemoryDbClient implements IDbClient {
-  private db: sqlite3.Database;
+  private db: Database.Database;
 
   constructor() {
-    this.db = new sqlite3.Database(':memory:');
+    this.db = new Database(':memory:');
   }
 
-  public query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, params, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows as T[]);
-      });
-    });
+  public query<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+    try {
+      const normalizedParams = params.map(p => typeof p === 'boolean' ? (p ? 1 : 0) : p);
+      return Promise.resolve(this.db.prepare(sql).all(...normalizedParams) as T[]);
+    } catch (err) {
+      return Promise.reject(err);
+    }
   }
 
-  public run(sql: string, params: any[] = []): Promise<void> {
-    return new Promise((resolve, reject) => {
-      this.db.run(sql, params, (err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+  public run(sql: string, params: SqlParam[] = []): Promise<void> {
+    try {
+      const normalizedParams = params.map(p => typeof p === 'boolean' ? (p ? 1 : 0) : p);
+      this.db.prepare(sql).run(...normalizedParams);
+      return Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err);
+    }
   }
 
   public close() {

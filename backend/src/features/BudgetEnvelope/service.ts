@@ -8,6 +8,16 @@ import type { IDbClient } from '../../infrastructure/db/IDbClient.js';
 import { defaultDbClient } from '../../db/client.js';
 import type { EnvelopeHealth } from '../../../../shared/types/BudgetEnvelope.js';
 
+interface UnderfundedRow {
+  month: string | number;
+  underfunded: number | null;
+}
+
+interface BudgetRow {
+  name: string;
+  budgeted: number;
+}
+
 export class BudgetEnvelopeService {
   constructor(private db: IDbClient = defaultDbClient) {}
 
@@ -29,7 +39,7 @@ export class BudgetEnvelopeService {
     targetMonths.push(`${yearStr}${monthStr}`);
   }
 
-  const rows = await this.db.query(`
+  const rows = await this.db.query<UnderfundedRow>(`
     SELECT month, COALESCE(SUM(zero_budgets.goal - zero_budgets.amount), 0) / 100.0 as underfunded
     FROM zero_budgets
     INNER JOIN categories ON categories.id = zero_budgets.category
@@ -38,7 +48,7 @@ export class BudgetEnvelopeService {
     GROUP BY month
   `, targetMonths);
 
-  const healthMap = new Map(rows.map((r: any) => [String(r.month), r.underfunded]));
+  const healthMap = new Map(rows.map(r => [String(r.month), r.underfunded ?? 0]));
 
   const healthData: EnvelopeHealth[] = targetMonths.map(mStr => ({
     month: mStr,
@@ -58,7 +68,7 @@ export class BudgetEnvelopeService {
  */
   public async getBudgets(selectedMonth: string): Promise<Record<string, number>> {
   const queryMonthSql = selectedMonth.replace('-', '');
-    const budgetsRaw = await this.db.query(`
+    const budgetsRaw = await this.db.query<BudgetRow>(`
       SELECT c.name, COALESCE(zb.amount, 0) / 100.0 as budgeted
       FROM zero_budgets zb
       INNER JOIN categories c ON c.id = zb.category
@@ -66,7 +76,7 @@ export class BudgetEnvelopeService {
     `, [queryMonthSql]);
 
   const budgets: Record<string, number> = {};
-  budgetsRaw.forEach((b: any) => {
+  budgetsRaw.forEach(b => {
     budgets[b.name] = b.budgeted;
   });
 

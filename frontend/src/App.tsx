@@ -116,9 +116,21 @@ interface DashboardData {
 
 const API_BASE_URL = '';
 
+function getInitialMonthOptions(): string[] {
+  const now = new Date();
+  const options: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    options.push(`${y}-${m}`);
+  }
+  return options;
+}
+
 export default function App() {
-  const [selectedMonth, setSelectedMonth] = useState<string>('');
-  const [monthOptions, setMonthOptions] = useState<string[]>([]);
+  const [monthOptions] = useState<string[]>(getInitialMonthOptions);
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => monthOptions[0] ?? '');
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,43 +161,57 @@ export default function App() {
       } else {
         setData(json);
       }
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Load initial configurations and set initial month
+  // Load initial sync status
   useEffect(() => {
-    const init = async () => {
-      // Setup default month options (current year and previous year months)
-      const now = new Date();
-      const options: string[] = [];
-      for (let i = 0; i < 24; i++) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        options.push(`${y}-${m}`);
-      }
-      setMonthOptions(options);
-      setSelectedMonth(options[0]); // default to current month
-      
-      await fetchSyncStatus();
+    let active = true;
+    fetch(`${API_BASE_URL}/api/status`)
+      .then(res => res.json())
+      .then(status => {
+        if (active) setSyncStatus(status);
+      })
+      .catch((e: unknown) => {
+        console.error("Failed to fetch sync status", e);
+      });
+    return () => {
+      active = false;
     };
-    init();
-  }, [fetchSyncStatus]);
+  }, []);
 
   // Load data when selected month changes
   useEffect(() => {
-    if (selectedMonth) {
-      loadData(selectedMonth);
-    }
-  }, [selectedMonth, loadData]);
+    if (!selectedMonth) return;
+    let active = true;
+    fetch(`${API_BASE_URL}/api/dashboard?month=${selectedMonth}`)
+      .then(res => res.json())
+      .then(json => {
+        if (!active) return;
+        if (json.error) {
+          setError(json.error);
+        } else {
+          setData(json);
+        }
+      })
+      .catch((e: unknown) => {
+        if (active) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedMonth]);
 
   // Poll sync status when syncing
   useEffect(() => {
-    let interval: any;
+    let interval: ReturnType<typeof setInterval> | undefined;
     if (syncStatus?.isSyncing) {
       interval = setInterval(fetchSyncStatus, 2000);
     }
@@ -203,7 +229,7 @@ export default function App() {
       if (selectedMonth) {
         await loadData(selectedMonth);
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error(e);
       await fetchSyncStatus();
     }
@@ -268,7 +294,11 @@ export default function App() {
           <select
             className="sidebar-select"
             value={selectedMonth}
-            onChange={e => setSelectedMonth(e.target.value)}
+            onChange={e => {
+              setLoading(true);
+              setError(null);
+              setSelectedMonth(e.target.value);
+            }}
           >
             {monthOptions.map(opt => (
               <option key={opt} value={opt}>

@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint';
 import nodePlugin from 'eslint-plugin-n';
 
 export default tseslint.config(
+  { ignores: ['dist/**', 'frontend/**', 'node_modules/**', 'path/**'] },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   nodePlugin.configs['flat/recommended-module'],

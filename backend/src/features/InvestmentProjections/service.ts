@@ -14,6 +14,14 @@ import type {
 } from '@shared/types/InvestmentProjections';
 import { investmentConfig } from '../../../../shared/config/env.js';
 
+interface AccountBalanceRow {
+  id: string;
+  name: string;
+  offbudget: number;
+  closed: number;
+  balance_current: number;
+}
+
 export class InvestmentProjectionsService {
   constructor(private db: IDbClient = defaultDbClient) {}
 
@@ -156,7 +164,7 @@ export class InvestmentProjectionsService {
     } = investmentConfig;
 
     // Fetch accounts and balances
-    const rawAccounts = await this.db.query(`
+    const rawAccounts = await this.db.query<AccountBalanceRow>(`
       SELECT 
         a.id, 
         a.name, 
@@ -178,7 +186,7 @@ export class InvestmentProjectionsService {
     const tfsaId = tfsaConfig.base.identifier.toUpperCase();
     const tfsaCatchupId = tfsaConfig.catchup.identifier.toUpperCase();
 
-    rawAccounts.forEach((acc: any) => {
+    rawAccounts.forEach(acc => {
       if (!acc.offbudget || acc.closed) return;
       const name = acc.name.toUpperCase();
       const balance = acc.balance_current / 100.0;

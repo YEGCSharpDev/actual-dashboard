@@ -3,7 +3,7 @@
 # ==========================================
 FROM node:22-alpine AS builder
 
-# Install build dependencies for native C++ modules (like better-sqlite3 and sqlite3)
+# Install build dependencies for native C++ modules (like better-sqlite3)
 RUN apk add --no-cache python3 make g++ py3-setuptools
 ENV PYTHON=/usr/bin/python3
 
@@ -14,7 +14,7 @@ COPY package*.json ./
 COPY frontend/package*.json ./frontend/
 
 # Install dependencies for both backend and frontend
-RUN npm install
+RUN npm ci && npm ci --prefix frontend
 
 # Copy source code
 COPY backend ./backend
@@ -34,16 +34,23 @@ FROM node:22-alpine AS runner
 
 WORKDIR /app
 
+# Apply latest Alpine OS security patches
+RUN apk upgrade --no-cache
+
 # Set production environment
 ENV NODE_ENV=production
 
 # Copy package descriptors
-COPY package*.json ./
+COPY --chown=node:node package*.json ./
 
 # Copy compiled backend, built frontend, and production node_modules from builder
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/frontend/dist ./frontend/dist
+COPY --chown=node:node --from=builder /app/node_modules ./node_modules
+COPY --chown=node:node --from=builder /app/dist ./dist
+COPY --chown=node:node --from=builder /app/frontend/dist ./frontend/dist
+
+RUN mkdir -p /app/.actual-data && chown node:node /app/.actual-data
+
+USER node
 
 # Expose port
 EXPOSE 3000

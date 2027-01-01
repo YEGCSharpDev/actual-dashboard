@@ -35,39 +35,49 @@ export async function fetchMonthlySpending(month: string): Promise<MonthlySpendi
  * @param month The month to fetch in YYYY-MM format.
  * @returns An object containing the fetched data, loading flag, error message, and a refetch function.
  */
-export function useMonthlySpending(month: string) {
+export function useMonthlySpending(month: string, lastSyncTime: string | null = null) {
   const [data, setData] = useState<MonthlySpendingPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState<number>(0);
 
-  const loadData = useCallback(async (targetMonth: string) => {
-    if (!targetMonth) return;
-    
-    setLoading(true);
-    setError(null);
-    
-    try {
-      const payload = await fetchMonthlySpending(targetMonth);
-      setData(payload);
-    } catch (err: any) {
-      console.error('[MonthlySpending Hook] Fetch error:', err);
-      setError(err.message || String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Re-fetch automatically whenever the month changes.
+  // Re-fetch automatically whenever the month, sync time, or manual reload token changes.
   useEffect(() => {
-    loadData(month);
-  }, [month, loadData]);
+    if (!month) return;
+    let mounted = true;
+
+    fetchMonthlySpending(month)
+      .then(payload => {
+        if (mounted) {
+          setData(payload);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        console.error('[MonthlySpending Hook] Fetch error:', err);
+        if (mounted) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [month, lastSyncTime, reloadToken]);
 
   // Explicit refetch method to trigger manual updates (e.g. after database syncs)
   const refetch = useCallback(() => {
     if (month) {
-      loadData(month);
+      setLoading(true);
+      setError(null);
+      setReloadToken(prev => prev + 1);
     }
-  }, [month, loadData]);
+  }, [month]);
 
   return {
     data,

@@ -46,9 +46,9 @@ export function useCashflowSankey(month: string, lastSyncTime: string | null) {
         if (mounted) {
           setData(result);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (mounted) {
-          setError(err.message || 'Error loading sankey data');
+          setError(err instanceof Error ? err.message : 'Error loading sankey data');
         }
       } finally {
         if (mounted) {

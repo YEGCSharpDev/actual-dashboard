@@ -3,6 +3,17 @@ import type { MonthlySpendingPayload, SpendingCategorySummary } from '@shared/ty
 
 import { CENTS_TO_DOLLARS_OUTFLOW_POSITIVE } from '../../../../shared/constants/financial.js';
 
+interface MonthlyTransactionRow {
+  id: string;
+  date: string | number;
+  amount: number;
+  account_offbudget: number | null;
+  payee_name: string | null;
+  transfer_account_name: string | null;
+  category_name: string | null;
+  category_is_income: number | null;
+}
+
 /**
  * Retrieves aggregated monthly spending and income analytics for a given month.
  * Filters out transactions on off-budget accounts.
@@ -14,7 +25,7 @@ import { CENTS_TO_DOLLARS_OUTFLOW_POSITIVE } from '../../../../shared/constants/
 export async function getMonthlySpending(db: IDbClient, selectedMonth: string): Promise<MonthlySpendingPayload> {
   const queryMonthSql = selectedMonth.replace('-', '');
   
-  const rawTransactions = await db.query(`
+  const rawTransactions = await db.query<MonthlyTransactionRow>(`
     SELECT 
       t.id, 
       t.date, 
