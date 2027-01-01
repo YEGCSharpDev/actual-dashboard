@@ -16,6 +16,15 @@ export const parseJsonEnvArray = (val: string | undefined): string[] => {
   }
 };
 
+export const parseSyncIntervalMinutes = (val: string | undefined, defaultMinutes: number = 60): number => {
+  if (!val) return defaultMinutes;
+  const parsed = Number(val.trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return defaultMinutes;
+  return Math.max(1, parsed);
+};
+
+export const syncIntervalMinutes = parseSyncIntervalMinutes(process.env.ACTUAL_SYNC_INTERVAL_MINUTES, 60);
+
 const respConfig: StandardProjectionConfig = {
   identifier: cleanEnvString(process.env.ACTUAL_RESP_IDENTIFIER, 'RESP'),
   horizonYears: Number(process.env.ACTUAL_RESP_HORIZON_YEARS || 10),

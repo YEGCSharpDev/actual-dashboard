@@ -2,9 +2,9 @@ name: CI/CD Build and Test
 
 on:
   push:
-    branches: [ "main", "lean-node-migration" ]
+    branches: [ "main", "dev/*" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "dev/*" ]
 
 permissions:
   contents: read
@@ -20,13 +20,17 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install root and frontend dependencies
         run: |
           npm ci
           npm ci --prefix frontend
+
+      - name: Run linter
+        run: |
+          npm run lint
 
       - name: Run unit tests
         run: |
