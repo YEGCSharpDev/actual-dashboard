@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
@@ -50,7 +51,7 @@ export async function runBackup(): Promise<string> {
   const Min = String(now.getMinutes()).padStart(2, '0');
   const SS = String(now.getSeconds()).padStart(2, '0');
   
-  const suffix = Math.random().toString(36).substring(2, 6);
+  const suffix = crypto.randomBytes(2).toString('hex');
   const filename = `${YYYY}${MM}${DD}_${HH}${Min}${SS}_${suffix}.zip`;
   const zipPath = path.join(backupDir, filename);
   

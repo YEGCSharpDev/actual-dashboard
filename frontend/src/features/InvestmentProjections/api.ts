@@ -44,9 +44,9 @@ export function useInvestmentProjections(lastSyncTime: string | null) {
         if (mounted) {
           setData(result);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (mounted) {
-          setError(err.message || 'Error loading investment projections');
+          setError(err instanceof Error ? err.message : 'Error loading investment projections');
         }
       } finally {
         if (mounted) {

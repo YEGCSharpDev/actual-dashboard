@@ -10,7 +10,7 @@ router.post('/', async (req, res, next) => {
   try {
     const filename = await runBackup();
     res.json({ success: true, filename });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Manual backup failed:", err);
     // Let global error handler catch it
     next(err);
@@ -37,7 +37,7 @@ router.get('/', (req, res, next) => {
       });
     backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     res.json({ backups });
-  } catch (err: any) {
+  } catch (err: unknown) {
     next(err);
   }
 });
@@ -46,15 +46,21 @@ router.get('/download/:filename', (req, res, next) => {
   try {
     const filename = req.params.filename;
     const safeFilename = path.basename(filename);
-    const backupDir = path.join(DATA_DIR, 'budget-backup');
-    const filePath = path.join(backupDir, safeFilename);
+    if (safeFilename !== filename || !safeFilename.endsWith('.zip')) {
+      return res.status(400).json({ error: 'Invalid backup filename' });
+    }
+    const backupDir = path.resolve(DATA_DIR, 'budget-backup');
+    const filePath = path.resolve(backupDir, safeFilename);
+    if (!filePath.startsWith(backupDir + path.sep)) {
+      return res.status(400).json({ error: 'Invalid backup filename' });
+    }
 
     if (fs.existsSync(filePath)) {
       res.download(filePath);
     } else {
       res.status(404).json({ error: 'Backup file not found' });
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     next(err);
   }
 });

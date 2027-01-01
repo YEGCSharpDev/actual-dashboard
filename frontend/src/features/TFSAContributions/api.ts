@@ -44,9 +44,9 @@ export function useTfsaContributions(lastSyncTime: string | null) {
         if (mounted) {
           setData(result);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (mounted) {
-          setError(err.message || 'Error loading TFSA data');
+          setError(err instanceof Error ? err.message : 'Error loading TFSA data');
         }
       } finally {
         if (mounted) {

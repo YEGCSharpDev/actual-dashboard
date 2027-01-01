@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CashflowSankeyService } from '../../../backend/src/features/CashflowSankey/service';
-import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient';
+import { CashflowSankeyService } from '../../../backend/src/features/CashflowSankey/service.js';
+import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient.js';
 
 // Mock the shared getMonthlySpending query
 vi.mock('../../../backend/src/shared/queries/getMonthlySpending.js', () => ({
@@ -40,7 +40,7 @@ describe('CashflowSankeyService', () => {
       expect(result.links.length).toBeGreaterThan(0);
 
       // Verify specific nodes
-      const labels = result.nodes.map((n: any) => n.label);
+      const labels = result.nodes.map(n => n.label);
       expect(labels).toContain('Salary');
       expect(labels).toContain('Monthly Cashflow');
       expect(labels).toContain('Total Expenses');
@@ -65,7 +65,7 @@ describe('CashflowSankeyService', () => {
       });
 
       const result = await service.getSankeyData('2024-06');
-      const labels = result.nodes.map((n: any) => n.label);
+      const labels = result.nodes.map(n => n.label);
 
       expect(labels).toContain('Salary');
       expect(labels).toContain('Overspending (Deficit)');

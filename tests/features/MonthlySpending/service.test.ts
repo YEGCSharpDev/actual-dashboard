@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MonthlySpendingService } from '../../../backend/src/features/MonthlySpending/service';
-import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient';
+import { MonthlySpendingService } from '../../../backend/src/features/MonthlySpending/service.js';
+import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient.js';
 
 describe('MonthlySpendingService', () => {
   let mockDbClient: IDbClient;
@@ -13,7 +13,7 @@ describe('MonthlySpendingService', () => {
 
   describe('getMonthlySpending', () => {
     it('should aggregate income and expenses correctly', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       
       // Amount in DB is in cents.
       // Outflows (expenses) are negative, inflows (income) are positive.
@@ -65,7 +65,7 @@ describe('MonthlySpendingService', () => {
     });
 
     it('should handle transfers as Account Transfer', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       
       queryMock.mockResolvedValue([
         {
@@ -85,7 +85,7 @@ describe('MonthlySpendingService', () => {
     });
 
     it('should handle empty transactions gracefully', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([]);
 
       const result = await service.getMonthlySpending('2024-06');
@@ -99,7 +99,7 @@ describe('MonthlySpendingService', () => {
     });
 
     it('should exclude zero amount categories', async () => {
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([
         {
           id: '1',

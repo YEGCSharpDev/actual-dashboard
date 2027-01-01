@@ -5,7 +5,7 @@
  * compound interest forecasts for RESP, RRSP, and TFSA.
  */
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Line } from 'react-chartjs-2';
 import { useInvestmentProjections } from './api';
 import type { 
@@ -150,35 +150,24 @@ function buildTFSAForecast(
 export function InvestmentProjectionsDashboard({ lastSyncTime }: InvestmentProjectionsDashboardProps) {
   const { data, loading, error } = useInvestmentProjections(lastSyncTime);
 
-  // Return rate sliders state
-  const [respReturnPct, setRespReturnPct] = useState<number>(0);
-  const [rrspReturnPct, setRrspReturnPct] = useState<number>(0);
-  const [tfsaBaseReturnPct, setTfsaBaseReturnPct] = useState<number>(0);
-  const [tfsaCatchupReturnPct, setTfsaCatchupReturnPct] = useState<number>(0);
+  // Return rate sliders state (null means use server default)
+  const [respReturnPctOverride, setRespReturnPct] = useState<number | null>(null);
+  const [rrspReturnPctOverride, setRrspReturnPct] = useState<number | null>(null);
+  const [tfsaBaseReturnPctOverride, setTfsaBaseReturnPct] = useState<number | null>(null);
+  const [tfsaCatchupReturnPctOverride, setTfsaCatchupReturnPct] = useState<number | null>(null);
 
-  // Tab state
-  const [activeInvestTab, setActiveInvestTab] = useState<'RESP' | 'RRSP' | 'TFSA' | null>(null);
+  // Tab state (null means use first available tab)
+  const [selectedInvestTab, setActiveInvestTab] = useState<'RESP' | 'RRSP' | 'TFSA' | null>(null);
 
-  useEffect(() => {
-    if (data) {
-      if (respReturnPct === 0) {
-        setRespReturnPct(data.respConfig.defaultReturnPct);
-        setRrspReturnPct(data.rrspConfig.defaultReturnPct);
-        setTfsaBaseReturnPct(data.tfsaConfig.base.defaultReturnPct);
-        setTfsaCatchupReturnPct(data.tfsaConfig.catchup.defaultReturnPct);
-      }
-      
-      if (!activeInvestTab) {
-        const available: ('RESP' | 'RRSP' | 'TFSA')[] = [];
-        if (data.hasRESP) available.push('RESP');
-        if (data.hasRRSP) available.push('RRSP');
-        if (data.hasTFSA) available.push('TFSA');
-        if (available.length > 0) {
-          setActiveInvestTab(available[0]);
-        }
-      }
-    }
-  }, [data, respReturnPct, activeInvestTab]);
+  const respReturnPct = respReturnPctOverride ?? data?.respConfig.defaultReturnPct ?? 0;
+  const rrspReturnPct = rrspReturnPctOverride ?? data?.rrspConfig.defaultReturnPct ?? 0;
+  const tfsaBaseReturnPct = tfsaBaseReturnPctOverride ?? data?.tfsaConfig.base.defaultReturnPct ?? 0;
+  const tfsaCatchupReturnPct = tfsaCatchupReturnPctOverride ?? data?.tfsaConfig.catchup.defaultReturnPct ?? 0;
+
+  const defaultInvestTab: 'RESP' | 'RRSP' | 'TFSA' | null = data
+    ? (data.hasRESP ? 'RESP' : data.hasRRSP ? 'RRSP' : data.hasTFSA ? 'TFSA' : null)
+    : null;
+  const activeInvestTab = selectedInvestTab ?? defaultInvestTab;
 
   if (loading) return <div style={{ color: 'var(--color-text-secondary)' }}>Loading investment projections...</div>;
   if (error) return <div style={{ color: 'var(--color-danger)' }}>Error loading projections: {error}</div>;

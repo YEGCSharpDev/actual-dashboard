@@ -1,11 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import sqlite3 from 'sqlite3';
+import Database from 'better-sqlite3';
 
 const DATA_DIR = process.env.ACTUAL_DATA_DIR || path.join(process.cwd(), '.actual-data');
 
 let dbPathCache: string | null = null;
-let _db: sqlite3.Database | null = null;
+let _db: Database.Database | null = null;
 
 // Resolve SQLite Database Path optimally
 export function getDbPath(): string {
@@ -44,7 +44,7 @@ export function getDbPath(): string {
               foundPath = potentialDb;
               break;
             }
-          } catch (e) {
+          } catch {
             // Ignore invalid metadata
           }
         } else if (!syncId) {
@@ -72,9 +72,9 @@ export function getDbPath(): string {
   return foundPath;
 }
 
-export function getDb(): sqlite3.Database {
+export function getDb(): Database.Database {
   if (!_db) {
-    _db = new sqlite3.Database(getDbPath(), sqlite3.OPEN_READONLY);
+    _db = new Database(getDbPath(), { readonly: true });
   }
   return _db;
 }
@@ -90,14 +90,13 @@ export function resetDbConnection() {
 import type { IDbClient, SqlParam } from '../infrastructure/db/IDbClient.js';
 
 export class LocalDbClient implements IDbClient {
-  public query<T = any>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+  public query<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
     return new Promise((resolve, reject) => {
       try {
         const db = getDb();
-        db.all(sql, params, (err, rows) => {
-          if (err) return reject(err);
-          resolve(rows as T[]);
-        });
+        const normalizedParams = params.map(p => typeof p === 'boolean' ? (p ? 1 : 0) : p);
+        const rows = db.prepare(sql).all(...normalizedParams);
+        resolve(rows as T[]);
       } catch (e) {
         reject(e);
       }
@@ -108,6 +107,6 @@ export class LocalDbClient implements IDbClient {
 export const defaultDbClient = new LocalDbClient();
 
 // Run a read-only query against local SQLite DB (Legacy wrapper)
-export function queryLocalDb<T = any>(query: string, params: SqlParam[] = []): Promise<T[]> {
+export function queryLocalDb<T = Record<string, unknown>>(query: string, params: SqlParam[] = []): Promise<T[]> {
   return defaultDbClient.query(query, params);
 }

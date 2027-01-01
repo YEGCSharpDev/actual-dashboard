@@ -24,11 +24,11 @@ export class CashflowSankeyService {
   public async getSankeyData(selectedMonth: string): Promise<CashflowSankeyPayload> {
     const data = await getMonthlySpending(this.db, selectedMonth);
 
-    const activeIncome = data.income.filter((x: any) => x.amount > 0);
-    const activeExpenses = data.expenses.filter((x: any) => x.amount > 0);
+    const activeIncome = data.income.filter(x => x.amount > 0);
+    const activeExpenses = data.expenses.filter(x => x.amount > 0);
 
-    const totalIncome = activeIncome.reduce((acc: number, x: any) => acc + x.amount, 0);
-    const totalExpenses = activeExpenses.reduce((acc: number, x: any) => acc + x.amount, 0);
+    const totalIncome = activeIncome.reduce((acc: number, x) => acc + x.amount, 0);
+    const totalExpenses = activeExpenses.reduce((acc: number, x) => acc + x.amount, 0);
     const netFlow = totalIncome - totalExpenses;
 
     if (activeIncome.length === 0 && activeExpenses.length === 0) {
@@ -46,7 +46,7 @@ export class CashflowSankeyService {
       col0Items.push({ categoryName: 'Overspending (Deficit)', amount: Math.abs(netFlow) });
     }
 
-    col0Items.forEach((item: any) => {
+    col0Items.forEach(item => {
       nodes.push({
         id: `c0_${item.categoryName}`,
         label: item.categoryName,
@@ -94,7 +94,7 @@ export class CashflowSankeyService {
     }
 
     // --- 4. Column 3: Individual Expenses ---
-    activeExpenses.forEach((item: any) => {
+    activeExpenses.forEach(item => {
       nodes.push({
         id: `c3_${item.categoryName}`,
         label: item.categoryName,

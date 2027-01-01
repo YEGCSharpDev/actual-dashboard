@@ -21,7 +21,7 @@ export async function fetchEnvelopeHealth(selectedMonth: string): Promise<Budget
     try {
       const errorData = await response.json();
       if (errorData.error) errorMsg = errorData.error;
-    } catch (e) {
+    } catch {
       // Ignore parse error
     }
     throw new Error(errorMsg);

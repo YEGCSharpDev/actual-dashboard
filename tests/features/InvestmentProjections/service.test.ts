@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InvestmentProjectionsService } from '../../../backend/src/features/InvestmentProjections/service';
-import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient';
+import { InvestmentProjectionsService } from '../../../backend/src/features/InvestmentProjections/service.js';
+import type { IDbClient } from '../../../backend/src/infrastructure/db/IDbClient.js';
 import { investmentConfig } from '../../../../shared/config/env.js';
 
 // Mock the shared env config
@@ -63,7 +63,7 @@ describe('InvestmentProjectionsService', () => {
         catchup: { identifier: 'Wealthsimple Catchup', defaultReturnPct: 10, catchupYearContribution: 5000 }
       };
 
-      const result = service.generateTFSAProjection(accountDict, config as any);
+      const result = service.generateTFSAProjection(accountDict, config);
 
       expect(result.forecastData['Base TFSA'][0]).toBeCloseTo(5000);
       expect(result.forecastData['Base TFSA'][1]).toBeCloseTo(6450);
@@ -89,7 +89,7 @@ describe('InvestmentProjectionsService', () => {
         }
       });
       
-      const queryMock = mockDbClient.query as any;
+      const queryMock = vi.mocked(mockDbClient.query);
       queryMock.mockResolvedValue([
         { id: '1', name: 'Kids RESP', offbudget: 1, closed: 0, balance_current: 500000 },
         { id: '2', name: 'My TFSA', offbudget: 1, closed: 0, balance_current: 1000000 },

@@ -97,7 +97,7 @@ export function TFSAContributionsYTD({ lastSyncTime }: TFSAContributionsYTDProps
             </h3>
             <div style={{ height: '300px', position: 'relative' }}>
               <Line
-                data={data.velocityChart as any}
+                data={data.velocityChart}
                 options={{
                   responsive: true,
                   maintainAspectRatio: false,

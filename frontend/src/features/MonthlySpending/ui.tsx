@@ -4,7 +4,7 @@
  * Exports MonthlySpendingOverview (metrics & progress bars).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useMonthlySpending } from './api';
 
 /**
@@ -34,7 +34,7 @@ function parseMathInput(exprStr: string): number {
 
   try {
     return evaluateSimpleExpression(clean);
-  } catch (e) {
+  } catch {
     return 0;
   }
 }
@@ -135,18 +135,14 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
   selectedMonth,
   lastSyncTime
 }) => {
-  const { data, loading, error, refetch } = useMonthlySpending(selectedMonth);
-  const [addInc, setAddInc] = useState<string>('0');
-  const [addExp, setAddExp] = useState<string>('0');
-
-  useEffect(() => {
-    refetch();
-  }, [lastSyncTime, refetch]);
-
-  useEffect(() => {
-    setAddInc('0');
-    setAddExp('0');
-  }, [selectedMonth]);
+  const { data, loading, error } = useMonthlySpending(selectedMonth, lastSyncTime);
+  const [adjustments, setAdjustments] = useState<{ month: string; inc: string; exp: string }>({
+    month: selectedMonth,
+    inc: '0',
+    exp: '0',
+  });
+  const addInc = adjustments.month === selectedMonth ? adjustments.inc : '0';
+  const addExp = adjustments.month === selectedMonth ? adjustments.exp : '0';
 
   if (loading && !data) {
     return (
@@ -195,7 +191,11 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
             className="metric-input"
             placeholder="Forecasted Income (e.g. 500+200)"
             value={addInc}
-            onChange={e => setAddInc(e.target.value)}
+            onChange={e => setAdjustments(prev => ({
+              month: selectedMonth,
+              inc: e.target.value,
+              exp: prev.month === selectedMonth ? prev.exp : '0',
+            }))}
           />
         </div>
 
@@ -211,7 +211,11 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
             className="metric-input"
             placeholder="Forecasted Expense (e.g. 100+50)"
             value={addExp}
-            onChange={e => setAddExp(e.target.value)}
+            onChange={e => setAdjustments(prev => ({
+              month: selectedMonth,
+              inc: prev.month === selectedMonth ? prev.inc : '0',
+              exp: e.target.value,
+            }))}
           />
         </div>
 
