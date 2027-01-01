@@ -1,4 +1,5 @@
 import type { StandardProjectionConfig, TFSAProjectionConfig } from '../types/InvestmentProjections.js';
+import { parsePaydaySchedules } from '../features/Paydays/index.js';
 
 export const cleanEnvString = (val: string | undefined, defaultVal: string = ''): string => {
   if (!val) return defaultVal;
@@ -24,6 +25,7 @@ export const parseSyncIntervalMinutes = (val: string | undefined, defaultMinutes
 };
 
 export const syncIntervalMinutes = parseSyncIntervalMinutes(process.env.ACTUAL_SYNC_INTERVAL_MINUTES, 60);
+export const paydaySchedules = parsePaydaySchedules(process.env.ACTUAL_PAYDAYS);
 
 const respConfig: StandardProjectionConfig = {
   identifier: cleanEnvString(process.env.ACTUAL_RESP_IDENTIFIER, 'RESP'),
