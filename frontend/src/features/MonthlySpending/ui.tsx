@@ -138,11 +138,11 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
   const { data, loading, error } = useMonthlySpending(selectedMonth, lastSyncTime);
   const [adjustments, setAdjustments] = useState<{ month: string; inc: string; exp: string }>({
     month: selectedMonth,
-    inc: '0',
-    exp: '0',
+    inc: '',
+    exp: '',
   });
-  const addInc = adjustments.month === selectedMonth ? adjustments.inc : '0';
-  const addExp = adjustments.month === selectedMonth ? adjustments.exp : '0';
+  const addInc = adjustments.month === selectedMonth ? adjustments.inc : '';
+  const addExp = adjustments.month === selectedMonth ? adjustments.exp : '';
 
   if (loading && !data) {
     return (
@@ -194,7 +194,7 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
             onChange={e => setAdjustments(prev => ({
               month: selectedMonth,
               inc: e.target.value,
-              exp: prev.month === selectedMonth ? prev.exp : '0',
+              exp: prev.month === selectedMonth ? prev.exp : '',
             }))}
           />
         </div>
@@ -213,7 +213,7 @@ export const MonthlySpendingOverview: React.FC<MonthlySpendingProps> = ({
             value={addExp}
             onChange={e => setAdjustments(prev => ({
               month: selectedMonth,
-              inc: prev.month === selectedMonth ? prev.inc : '0',
+              inc: prev.month === selectedMonth ? prev.inc : '',
               exp: e.target.value,
             }))}
           />

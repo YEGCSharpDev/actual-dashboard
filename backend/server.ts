@@ -15,6 +15,7 @@ import { resetDbConnection } from './src/db/client.js';
 import * as api from '@actual-app/api';
 
 import { parseMathInput } from '../shared/features/SafeMath/index.js';
+import { syncIntervalMinutes } from '../shared/config/env.js';
 import { featureRouters } from './src/features/index.js';
 
 const app = express();
@@ -107,10 +108,12 @@ function doSync(): Promise<void> {
   return syncState.syncPromise;
 }
 
-// Start periodic sync (every 15 minutes)
+// Start periodic sync (defaults to every 60 minutes; configurable via ACTUAL_SYNC_INTERVAL_MINUTES)
 function startPeriodicSync() {
   doSync();
-  setInterval(doSync, 15 * 60 * 1000);
+  const intervalMs = syncIntervalMinutes * 60 * 1000;
+  console.log(`Periodic Actual sync scheduled every ${syncIntervalMinutes} minute(s)`);
+  setInterval(doSync, intervalMs);
 }
 
 import { runBackup } from './src/features/Backup/service.js';
