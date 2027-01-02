@@ -1,39 +1,53 @@
 /**
  * @file shared/types/InvestmentProjections.ts
- * @description Shared types for the Investment Projections feature slice.
+ * @description Shared types for env-driven investment groups, contribution tracking, and projections.
  */
 
-/**
- * Standard projection configuration for RESP and RRSP.
- */
-export interface StandardProjectionConfig {
-  identifier: string;
-  horizonYears: number;
+export type ContributionSource = 'schedule' | 'config' | 'none';
+
+export interface InvestmentAccountConfig {
+  accountName: string;
   defaultReturnPct: number;
-  annualContribution: number; // For RESP, this is monthly * 12
+  monthlyContributionOverride: number | null;
+  annualContributionOverride: number | null;
 }
 
-/**
- * Advanced projection configuration for TFSA, which supports a base and catchup account.
- */
-export interface TFSAProjectionConfig {
-  horizonYears: number;
-  totalRoom: number;
-  base: {
-    identifier: string;
-    defaultReturnPct: number;
-    monthlyContribution: number;
-  };
-  catchup: {
-    identifier: string;
-    defaultReturnPct: number;
-    catchupYearContribution: number;
-  };
+export interface InvestmentGroupConfig {
+  groupName: string;
+  halfwayProjectionYear: number;
+  fullProjectionYear: number;
+  yearlyMaxContribution: number | null;
+  totalRoomAvailable: number | null;
+  accounts: InvestmentAccountConfig[];
 }
 
-/**
- * Computed projection series data.
- */
+export interface InvestmentAccountSnapshot {
+  accountName: string;
+  found: boolean;
+  currentBalance: number;
+  ytdContribution: number;
+  defaultReturnPct: number;
+  annualContribution: number;
+  monthlyContribution: number;
+  contributionSource: ContributionSource;
+}
+
+export interface VelocityChartDataset {
+  label: string;
+  data: number[];
+  borderColor: string;
+  backgroundColor: string;
+  fill: boolean;
+  tension: number;
+  borderWidth: number;
+  pointRadius: number;
+}
+
+export interface VelocityChartData {
+  labels: string[];
+  datasets: VelocityChartDataset[];
+}
+
 export interface ProjectionSeries {
   years: number[];
   forecastData: Record<string, number[]>;
@@ -42,25 +56,23 @@ export interface ProjectionSeries {
   totalFinal: number;
 }
 
-/**
- * Main payload returned by the Investment Projections baseline API.
- */
+export interface InvestmentGroupPayload {
+  groupName: string;
+  halfwayProjectionYear: number;
+  fullProjectionYear: number;
+  yearlyMaxContribution: number | null;
+  totalRoomAvailable: number | null;
+  ytdTotal: number;
+  yearlyRemaining: number | null;
+  yearlyProgressPct: number | null;
+  totalRoomRemaining: number | null;
+  totalRoomProgressPct: number | null;
+  accounts: InvestmentAccountSnapshot[];
+  velocityChart: VelocityChartData | null;
+  projection: ProjectionSeries;
+}
+
 export interface InvestmentProjectionsPayload {
   hasInvestments: boolean;
-  hasRESP: boolean;
-  hasRRSP: boolean;
-  hasTFSA: boolean;
-  
-  respConfig: StandardProjectionConfig;
-  rrspConfig: StandardProjectionConfig;
-  tfsaConfig: TFSAProjectionConfig;
-  
-  respBalances: Record<string, number>;
-  rrspBalances: Record<string, number>;
-  tfsaBalances: Record<string, number>;
-  
-  // Initial server-side projections computed with default rates
-  respProjection: ProjectionSeries | null;
-  rrspProjection: ProjectionSeries | null;
-  tfsaProjection: ProjectionSeries | null;
+  groups: InvestmentGroupPayload[];
 }
