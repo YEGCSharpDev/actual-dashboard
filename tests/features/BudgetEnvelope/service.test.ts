@@ -84,5 +84,73 @@ describe('BudgetEnvelope Service', () => {
       expect(result[1].underfunded).toBe(0);
       expect(result[2].underfunded).toBe(0);
     });
+
+    it('should attach cumulative paydaysBeforeStart only for future months when schedules are configured', async () => {
+      const queryMock = vi.mocked(mockDbClient.query);
+      queryMock.mockResolvedValueOnce([
+        { month: '202702', underfunded: 450 },
+        { month: '202703', underfunded: 1200 },
+      ]);
+
+      const scheduledService = new BudgetEnvelopeService(
+        mockDbClient,
+        [
+          { type: 'biweekly', startDate: '2027-01-08', label: 'Primary' },
+          { type: 'semimonthly', days: [15, 'last'], label: 'Partner' },
+        ],
+        () => new Date(2027, 0, 5)
+      );
+
+      const result = await scheduledService.getEnvelopeHealth('2027-01');
+
+      expect(result).toHaveLength(3);
+      expect(result[0].paydaysBeforeStart).toBeUndefined();
+      expect(result[1].paydaysBeforeStart).toEqual({
+        count: 4,
+        dates: [
+          { date: '2027-01-08', label: 'Primary' },
+          { date: '2027-01-15', label: 'Partner' },
+          { date: '2027-01-22', label: 'Primary' },
+          { date: '2027-01-31', label: 'Partner' },
+        ],
+      });
+      expect(result[2].paydaysBeforeStart).toEqual({
+        count: 8,
+        dates: [
+          { date: '2027-01-08', label: 'Primary' },
+          { date: '2027-01-15', label: 'Partner' },
+          { date: '2027-01-22', label: 'Primary' },
+          { date: '2027-01-31', label: 'Partner' },
+          { date: '2027-02-05', label: 'Primary' },
+          { date: '2027-02-15', label: 'Partner' },
+          { date: '2027-02-19', label: 'Primary' },
+          { date: '2027-02-28', label: 'Partner' },
+        ],
+      });
+    });
+
+    it('should pass fetched holiday dates when computing last-3-workday paydays', async () => {
+      const queryMock = vi.mocked(mockDbClient.query);
+      queryMock.mockResolvedValueOnce([]);
+
+      const getHolidayDates = vi.fn().mockResolvedValue(new Set(['2027-03-26', '2027-03-29']));
+      const holidayService = new BudgetEnvelopeService(
+        mockDbClient,
+        [{ type: 'monthly', day: 'last-3-workday', label: 'Primary' }],
+        () => new Date(2027, 2, 1),
+        { getHolidayDates }
+      );
+
+      const result = await holidayService.getEnvelopeHealth('2027-03');
+
+      expect(getHolidayDates).toHaveBeenCalledTimes(1);
+      expect(getHolidayDates).toHaveBeenCalledWith([2027]);
+      expect(result[0].paydaysBeforeStart).toBeUndefined();
+      // Mar 2027 with Good Friday (Mar 26) and Easter Monday (Mar 29) skipped -> Mar 25
+      expect(result[1].paydaysBeforeStart).toEqual({
+        count: 1,
+        dates: [{ date: '2027-03-25', label: 'Primary' }],
+      });
+    });
   });
 });

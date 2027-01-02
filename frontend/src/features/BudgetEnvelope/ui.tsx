@@ -5,7 +5,16 @@
 
 import React, { useEffect, useState } from 'react';
 import { fetchEnvelopeHealth } from './api';
-import type { EnvelopeHealth } from '../../../../shared/types/BudgetEnvelope';
+import type { EnvelopeHealth, PaydayOccurrence } from '../../../../shared/types/BudgetEnvelope';
+
+function formatPaydayTooltip(dates: PaydayOccurrence[]): string {
+  const formatted = dates.map(item => {
+    const [year, month, day] = item.date.split('-').map(Number);
+    const labelDate = new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return item.label ? `${labelDate} (${item.label})` : labelDate;
+  });
+  return `Paydays: ${formatted.join(', ')}`;
+}
 
 interface BudgetEnvelopeHealthProps {
   /** The currently selected month in YYYY-MM format */
@@ -92,6 +101,21 @@ export const BudgetEnvelopeHealth: React.FC<BudgetEnvelopeHealthProps> = ({ sele
               <span className={`metric-delta ${val > 0 ? 'delta-danger' : 'delta-success'}`}>
                 {val > 0 ? 'Action Required' : 'Fully Funded'}
               </span>
+              {item.paydaysBeforeStart && (() => {
+                const { count, dates } = item.paydaysBeforeStart;
+                const tooltip = dates.length > 0 ? formatPaydayTooltip(dates) : undefined;
+                const perPayday = val > 0 && count > 0
+                  ? ` · $${(val / count).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/payday`
+                  : '';
+                return (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', marginTop: '0.2rem', display: 'flex', alignItems: 'center' }}>
+                    {count} {count === 1 ? 'payday' : 'paydays'} left{perPayday}
+                    {tooltip && (
+                      <span className="info-bubble" data-tooltip={tooltip} title={tooltip}>ⓘ</span>
+                    )}
+                  </span>
+                );
+              })()}
             </div>
           );
         })}

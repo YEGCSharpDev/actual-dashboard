@@ -420,6 +420,110 @@ tr:hover td {
   background: rgba(255, 255, 255, 0.01);
 }
 
+tfoot td {
+  background: rgba(255, 255, 255, 0.03);
+  border-top: 1px solid var(--border-card);
+  border-bottom: none;
+  padding: 0.85rem 1rem;
+}
+
+.loan-end-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-reset-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-card);
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  padding: 0.4rem 0.75rem;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+}
+
+.table-reset-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--color-text-primary);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.table-inline-input-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 0.25rem 0.45rem;
+  transition: var(--transition-smooth);
+}
+
+.table-inline-input-group:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.18);
+}
+
+.table-inline-affix {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.table-inline-input {
+  background: transparent;
+  border: none;
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding: 0;
+  outline: none;
+}
+
+.table-inline-input::-webkit-inner-spin-button,
+.table-inline-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.table-inline-input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.table-mini-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  cursor: pointer;
+  line-height: 1.4;
+  transition: var(--transition-smooth);
+}
+
+.table-mini-btn:hover {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: rgba(129, 140, 248, 0.35);
+  color: var(--color-text-primary);
+}
+
 /* Slider Controls */
 .slider-group {
   display: flex;
