@@ -7,6 +7,9 @@
 import type { IDbClient } from '../../infrastructure/db/IDbClient.js';
 import { defaultDbClient } from '../../db/client.js';
 import type { EnvelopeHealth } from '../../../../shared/types/BudgetEnvelope.js';
+import { getPaydaysBeforeMonth, type PaydaySchedule } from '../../../../shared/features/Paydays/index.js';
+import { paydaySchedules } from '../../../../shared/config/env.js';
+import { defaultHolidayProvider, type IHolidayProvider } from '../../infrastructure/holidays/canadaHolidays.js';
 
 interface UnderfundedRow {
   month: string | number;
@@ -19,7 +22,12 @@ interface BudgetRow {
 }
 
 export class BudgetEnvelopeService {
-  constructor(private db: IDbClient = defaultDbClient) {}
+  constructor(
+    private db: IDbClient = defaultDbClient,
+    private schedules: PaydaySchedule[] = paydaySchedules,
+    private now: () => Date = () => new Date(),
+    private holidayProvider: IHolidayProvider = defaultHolidayProvider
+  ) {}
 
 /**
  * Retrieves the budget envelope health for the selected month and the two following months.
@@ -49,13 +57,30 @@ export class BudgetEnvelopeService {
   `, targetMonths);
 
   const healthMap = new Map(rows.map(r => [String(r.month), r.underfunded ?? 0]));
+  const referenceNow = this.now();
 
-  const healthData: EnvelopeHealth[] = targetMonths.map(mStr => ({
-    month: mStr,
-    underfunded: healthMap.get(mStr) || 0,
-    overbudget: 0,
-    underbudget: 0
-  }));
+  let holidayDates: ReadonlySet<string> | undefined;
+  if (this.schedules.length > 0) {
+    const years = new Set<number>([referenceNow.getFullYear()]);
+    for (const mStr of targetMonths) {
+      years.add(Number(mStr.substring(0, 4)));
+    }
+    holidayDates = await this.holidayProvider.getHolidayDates(Array.from(years));
+  }
+
+  const healthData: EnvelopeHealth[] = targetMonths.map(mStr => {
+    const paydaysBeforeStart = getPaydaysBeforeMonth(this.schedules, mStr, referenceNow, holidayDates);
+    const entry: EnvelopeHealth = {
+      month: mStr,
+      underfunded: healthMap.get(mStr) || 0,
+      overbudget: 0,
+      underbudget: 0
+    };
+    if (paydaysBeforeStart !== undefined) {
+      entry.paydaysBeforeStart = paydaysBeforeStart;
+    }
+    return entry;
+  });
 
   return healthData;
 }

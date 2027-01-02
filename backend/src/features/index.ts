@@ -24,8 +24,8 @@ import { Router } from 'express';
 import { monthlySpendingRouter } from './MonthlySpending/router.js';
 import { cashflowSankeyRouter } from './CashflowSankey/router.js';
 import { budgetEnvelopeRouter } from './BudgetEnvelope/router.js';
-import { tfsaContributionsRouter } from './TFSAContributions/router.js';
 import { investmentProjectionsRouter } from './InvestmentProjections/router.js';
+import { mortgageRouter } from './Mortgage/router.js';
 import { dashboardSummaryRouter } from './DashboardSummary/router.js';
 import { backupRouter } from './Backup/router.js';
 
@@ -40,8 +40,8 @@ export const featureRouters: Record<string, Router> = {
   '/monthly-spending': monthlySpendingRouter,
   '/cashflow-sankey': cashflowSankeyRouter,
   '/budget-envelope': budgetEnvelopeRouter,
-  '/tfsa-contributions': tfsaContributionsRouter,
   '/investment-projections': investmentProjectionsRouter,
+  '/mortgage': mortgageRouter,
   '/dashboard': dashboardSummaryRouter,
   '/backups': backupRouter,
 };

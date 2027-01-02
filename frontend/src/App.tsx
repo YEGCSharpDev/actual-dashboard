@@ -11,6 +11,7 @@ import {
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -20,14 +21,15 @@ import {
 import { MonthlySpendingOverview } from './features/MonthlySpending/ui';
 import { MonthlyCashflowSankey } from './features/CashflowSankey/ui';
 import { BudgetEnvelopeHealth } from './features/BudgetEnvelope/ui';
-import { TFSAContributionsYTD } from './features/TFSAContributions/ui';
 import { InvestmentProjectionsDashboard } from './features/InvestmentProjections/ui';
+import { MortgageDashboard } from './features/Mortgage/ui';
 
 ChartJS.register(
   CategoryScale,
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -70,40 +72,10 @@ interface Transaction {
 
 interface AppConfig {
   categories: {
-    tfsa_tracking: string[];
     budget_tracking: string[];
   };
-  resp: {
-    identifier: string;
-    horizon_years: number;
-    default_return_pct: number;
-    monthly_contribution: number;
-  };
-  rrsp: {
-    identifier: string;
-    horizon_years: number;
-    default_return_pct: number;
-    annual_contribution: number;
-  };
-  tfsa: {
-    horizon_years: number;
-    ytd_limit: number;
-    total_room: number;
-    base: {
-      identifier: string;
-      default_return_pct: number;
-      monthly_contribution: number;
-    };
-    catchup: {
-      identifier: string;
-      default_return_pct: number;
-      catchup_year_contribution: number;
-    };
-  };
   hasInvestments: boolean;
-  hasRESP: boolean;
-  hasRRSP: boolean;
-  hasTFSA: boolean;
+  hasMortgage: boolean;
 }
 
 interface DashboardData {
@@ -137,7 +109,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<{ isSyncing: boolean; lastSyncTime: string | null; syncError: string | null } | null>(null);
 
   // Page selector state
-  const [activePage, setActivePage] = useState<'dashboard' | 'investments'>('dashboard');
+  const [activePage, setActivePage] = useState<'dashboard' | 'investments' | 'mortgage'>('dashboard');
 
   const fetchSyncStatus = useCallback(async () => {
     try {
@@ -328,7 +300,7 @@ export default function App() {
       </header>
 
       {/* Page Selector Tabs */}
-      {config.hasInvestments && (
+      {(config.hasInvestments || config.hasMortgage) && (
         <div className="tabs-container" style={{ marginBottom: '2rem' }}>
           <button
             className={`tab-button ${activePage === 'dashboard' ? 'active' : ''}`}
@@ -336,12 +308,22 @@ export default function App() {
           >
             Dashboard
           </button>
-          <button
-            className={`tab-button ${activePage === 'investments' ? 'active' : ''}`}
-            onClick={() => setActivePage('investments')}
-          >
-            Investments
-          </button>
+          {config.hasInvestments && (
+            <button
+              className={`tab-button ${activePage === 'investments' ? 'active' : ''}`}
+              onClick={() => setActivePage('investments')}
+            >
+              Investments
+            </button>
+          )}
+          {config.hasMortgage && (
+            <button
+              className={`tab-button ${activePage === 'mortgage' ? 'active' : ''}`}
+              onClick={() => setActivePage('mortgage')}
+            >
+              Mortgage
+            </button>
+          )}
         </div>
       )}
 
@@ -446,13 +428,11 @@ export default function App() {
       )}
 
       {activePage === 'investments' && (
-        <>
-          {/* 7. TFSA Contributions YTD */}
-          <TFSAContributionsYTD lastSyncTime={syncStatus?.lastSyncTime || null} />
+        <InvestmentProjectionsDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
+      )}
 
-          {/* 8. Investment Forecasts */}
-          <InvestmentProjectionsDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
-        </>
+      {activePage === 'mortgage' && (
+        <MortgageDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
       )}
     </div>
   );

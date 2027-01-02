@@ -21,7 +21,7 @@
     "lint": "npm run lint:root && npm run lint:frontend"
   },
   "dependencies": {
-    "@actual-app/api": "^26.10.0",
+    "@actual-app/api": "^27.1.0",
     "adm-zip": "^0.6.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
