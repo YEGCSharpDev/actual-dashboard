@@ -1,15 +1,21 @@
 /**
  * @file frontend/src/features/Mortgage/ui.tsx
  * @description Interactive Canadian Mortgage Payoff Calculator dashboard tab.
- * Features live Actual balance anchoring, prepayment privilege status check, next-renewal
- * rate & 20% top-up simulator, on-screen home equity / sale proceeds calculator,
- * remaining balance & P-vs-I charts, and 5-year term breakdown table.
+ * Features live Actual balance anchoring, prepayment privilege status check,
+ * on-screen home equity / sale proceeds calculator, remaining balance & P-vs-I charts,
+ * and interactive 5-year term breakdown table.
  */
 
 import { useState } from 'react';
 import { Line, Bar } from 'react-chartjs-2';
 import { useMortgage } from './api';
 import { simulateCanadianMortgage } from '../../../../shared/features/Mortgage/index';
+import type { MortgageTermOverride } from '../../../../shared/types/Mortgage';
+
+interface ProjectedTermDraft {
+  rateInput?: string;
+  extraInput?: string;
+}
 
 export interface MortgageDashboardProps {
   lastSyncTime: string | null;
@@ -31,14 +37,14 @@ function formatDurationMonths(months: number): string {
 }
 
 function formatCurrency(val: number, decimals = 2): string {
-  return `$${val.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+  const sign = val < 0 ? '-' : '';
+  return `${sign}$${Math.abs(val).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
 }
 
 export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
   const { data, loading, error } = useMortgage(lastSyncTime);
 
-  const [renewalRateOverride, setRenewalRateOverride] = useState<number | null>(null);
-  const [renewalTopUpOverride, setRenewalTopUpOverride] = useState<number | null>(null);
+  const [termDrafts, setTermDrafts] = useState<Record<number, ProjectedTermDraft>>({});
   const [saleValueInput, setSaleValueInput] = useState<string | null>(null);
   const [sellingCostPctInput, setSellingCostPctInput] = useState<string>('0');
 
@@ -47,13 +53,58 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
   if (!data || !data.hasMortgage || !data.config) return null;
 
   const { config, accountFound, currentBalance } = data;
-  const renewalRatePct = renewalRateOverride ?? config.defaultRenewalRatePct;
-  const renewalTopUpPct = renewalTopUpOverride ?? config.prepaymentPrivilegePct;
+
+  const termOverrides: Record<number, MortgageTermOverride> = {};
+  for (const [termKey, draft] of Object.entries(termDrafts)) {
+    const termNum = Number(termKey);
+    const override: MortgageTermOverride = {};
+    if (draft.rateInput !== undefined && draft.rateInput.trim() !== '') {
+      const parsedRate = Number(draft.rateInput);
+      if (Number.isFinite(parsedRate) && parsedRate >= 0) {
+        override.ratePct = parsedRate;
+      }
+    }
+    if (draft.extraInput !== undefined) {
+      if (draft.extraInput.trim() === '') {
+        override.extraMonthly = 0;
+      } else {
+        const parsedExtra = Number(draft.extraInput);
+        if (Number.isFinite(parsedExtra) && parsedExtra >= 0) {
+          override.extraMonthly = parsedExtra;
+        }
+      }
+    }
+    if (override.ratePct !== undefined || override.extraMonthly !== undefined) {
+      termOverrides[termNum] = override;
+    }
+  }
+
+  const updateTermDraft = (termNumber: number, field: keyof ProjectedTermDraft, value: string | undefined) => {
+    setTermDrafts(prev => {
+      const existing = prev[termNumber] ?? {};
+      const nextDraft: ProjectedTermDraft = { ...existing };
+      if (value === undefined) {
+        delete nextDraft[field];
+      } else {
+        nextDraft[field] = value;
+      }
+      const next = { ...prev };
+      if (nextDraft.rateInput === undefined && nextDraft.extraInput === undefined) {
+        delete next[termNumber];
+      } else {
+        next[termNumber] = nextDraft;
+      }
+      return next;
+    });
+  };
+
+  const hasTermOverrides = Object.keys(termDrafts).length > 0;
 
   const sim = simulateCanadianMortgage(config, accountFound ? currentBalance : null, {
-    renewalRatePct,
-    renewalTopUpPct,
+    termOverrides,
   });
+
+  const totalPrincipalPaid = sim.termSummaries.reduce((sum, term) => sum + term.principalPaid, 0);
 
   // Home equity / sale proceeds calculator
   const effectiveSaleStr =
@@ -64,6 +115,7 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
   const sellingCosts = hasSaleValue ? parsedSaleValue * (sellingCostPct / 100) : 0;
   const equityBuilt = hasSaleValue ? parsedSaleValue - sim.currentBalance : 0;
   const equityPct = hasSaleValue ? Math.min(Math.max((equityBuilt / parsedSaleValue) * 100, 0), 100) : 0;
+  const owedPct = hasSaleValue ? (sim.currentBalance / parsedSaleValue) * 100 : 0;
   const netCashBack = hasSaleValue ? parsedSaleValue - sellingCosts - sim.currentBalance : 0;
 
   // Current payment P vs I split
@@ -209,104 +261,7 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
         </div>
       </div>
 
-      {/* 2. Next Renewal Simulator */}
-      <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
-        Next Renewal Simulator
-      </h2>
-      <div className="card" style={{ marginBottom: '2rem' }}>
-        <div className="grid-cols-2" style={{ marginBottom: '1.5rem' }}>
-          <div className="slider-group" style={{ marginBottom: 0 }}>
-            <div className="slider-header">
-              <span>Sample Renewal Interest Rate (Semi-Annual Compounding)</span>
-              <span className="slider-value">{renewalRatePct.toFixed(2)}%</span>
-            </div>
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-              <input
-                type="range"
-                min="1"
-                max="10"
-                step="0.05"
-                value={renewalRatePct}
-                onChange={e => setRenewalRateOverride(Number(e.target.value))}
-                style={{ flex: 1 }}
-              />
-              <input
-                type="number"
-                className="metric-input"
-                step="0.05"
-                min="0"
-                max="15"
-                value={renewalRatePct}
-                onChange={e => setRenewalRateOverride(Math.max(0, Number(e.target.value) || 0))}
-                style={{ width: '90px', marginTop: 0, textAlign: 'right' }}
-              />
-            </div>
-          </div>
-
-          <div className="slider-group" style={{ marginBottom: 0 }}>
-            <div className="slider-header">
-              <span>Renewal Monthly Top-Up %</span>
-              <span className="slider-value">+{renewalTopUpPct}%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max={Math.max(config.prepaymentPrivilegePct, 25)}
-              step="1"
-              value={renewalTopUpPct}
-              onChange={e => setRenewalTopUpOverride(Number(e.target.value))}
-            />
-            <span style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>
-              Your lender allows up to +{config.prepaymentPrivilegePct}% payment top-up
-            </span>
-          </div>
-        </div>
-
-        <div className="grid-cols-4" style={{ marginBottom: 0 }}>
-          <div className="card metric-card" style={{ background: 'rgba(255,255,255,0.02)' }}>
-            <span className="metric-label">Next Renewal</span>
-            <span className="metric-value" style={{ fontSize: '1.35rem' }}>
-              {sim.nextRenewalDate ? formatMonthYear(sim.nextRenewalDate) : 'Paid Off!'}
-            </span>
-            <span className="metric-delta" style={{ color: 'var(--color-text-secondary)' }}>
-              {sim.nextRenewalDate
-                ? `${formatDurationMonths(sim.monthsUntilRenewal)} away · ${formatDurationMonths(sim.remainingAmortizationMonthsAtRenewal)} left`
-                : 'No renewal needed'}
-            </span>
-          </div>
-
-          <div className="card metric-card" style={{ background: 'rgba(255,255,255,0.02)' }}>
-            <span className="metric-label">Balance at Renewal</span>
-            <span className="metric-value" style={{ fontSize: '1.35rem' }}>
-              {formatCurrency(sim.projectedBalanceAtRenewal)}
-            </span>
-          </div>
-
-          <div className="card metric-card" style={{ background: 'rgba(255,255,255,0.02)' }}>
-            <span className="metric-label">Renewal Min Payment</span>
-            <span className="metric-value" style={{ fontSize: '1.35rem' }}>
-              {formatCurrency(sim.renewalMinPayment)}
-            </span>
-            <span className="metric-delta" style={{ color: 'var(--color-text-secondary)' }}>
-              at {renewalRatePct.toFixed(2)}% (Canadian fixed)
-            </span>
-          </div>
-
-          <div className="card metric-card" style={{ background: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)' }}>
-            <span className="metric-label" style={{ color: 'var(--color-success)' }}>
-              With +{renewalTopUpPct}% Top-Up
-            </span>
-            <span className="metric-value" style={{ fontSize: '1.35rem', color: 'var(--color-success)' }}>
-              {formatCurrency(sim.renewalTotalPayment)}
-            </span>
-            <span className="metric-delta delta-success">
-              +{formatCurrency(sim.renewalExtraMonthly)}/mo extra
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Home Equity & Sale Proceeds Calculator */}
+      {/* 2. Home Equity & Sale Proceeds Calculator */}
       <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
         Home Equity & Sale Proceeds
       </h2>
@@ -356,8 +311,16 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
                 </span>
               </div>
 
-              <div className="card metric-card" style={{ background: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)' }}>
-                <span className="metric-label" style={{ color: 'var(--color-success)' }}>Cash Back If Sold Today</span>
+              <div
+                className="card metric-card"
+                style={{
+                  background: netCashBack >= 0 ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
+                  borderColor: netCashBack >= 0 ? 'var(--color-success-border)' : 'var(--color-danger-border)',
+                }}
+              >
+                <span className="metric-label" style={{ color: netCashBack >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                  Cash Back If Sold Today
+                </span>
                 <span className="metric-value" style={{ color: netCashBack >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
                   {formatCurrency(netCashBack, 0)}
                 </span>
@@ -373,7 +336,7 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
                   {formatCurrency(sim.currentBalance, 0)}
                 </span>
                 <span className="metric-delta" style={{ color: 'var(--color-text-secondary)' }}>
-                  {(100 - equityPct).toFixed(1)}% still owed
+                  {owedPct.toFixed(1)}% of value
                 </span>
               </div>
             </div>
@@ -381,11 +344,11 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
             <div className="progress-bar-wrapper" style={{ marginBottom: 0 }}>
               <div className="progress-bar-header">
                 <span style={{ color: 'var(--color-success)' }}>Equity: {equityPct.toFixed(1)}%</span>
-                <span style={{ color: 'var(--color-text-secondary)' }}>Owed: {(100 - equityPct).toFixed(1)}%</span>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Owed: {Math.max(0, 100 - equityPct).toFixed(1)}%</span>
               </div>
               <div className="progress-bar-track" style={{ borderColor: 'var(--color-success-border)', backgroundColor: 'rgba(244, 63, 94, 0.15)' }}>
                 <div className="progress-bar-fill" style={{ width: `${equityPct}%`, backgroundColor: 'var(--color-success)' }}>
-                  <span className="progress-bar-amount">{formatCurrency(Math.max(0, equityBuilt), 0)}</span>
+                  {equityPct > 12 && <span className="progress-bar-amount">{formatCurrency(Math.max(0, equityBuilt), 0)}</span>}
                 </div>
               </div>
             </div>
@@ -512,9 +475,41 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
       </div>
 
       {/* 5. Term-by-Term Breakdown */}
-      <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
-        {config.termYears}-Year Term Breakdown
-      </h2>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+          marginBottom: '1rem',
+        }}
+      >
+        <div>
+          <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '0.15rem' }}>
+            {config.termYears}-Year Term Breakdown
+          </h2>
+          <p style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)' }}>
+            Edit Rate or Extra / mo on projected terms to model custom renewal scenarios.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <div className="loan-end-pill">
+            <span>Actual Loan End:</span>
+            <strong>{formatMonthYear(sim.acceleratedPayoffDate)}</strong>
+            <span style={{ color: sim.monthsSaved > 0 ? 'var(--color-success)' : 'var(--color-text-secondary)', fontWeight: 600 }}>
+              {sim.monthsSaved > 0 ? `(${formatDurationMonths(sim.monthsSaved)} early)` : '(Full amortization)'}
+            </span>
+          </div>
+          {hasTermOverrides && (
+            <button type="button" className="table-reset-btn" onClick={() => setTermDrafts({})}>
+              Reset Overrides
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: '2rem' }}>
         <div className="table-wrapper">
           <table>
@@ -532,36 +527,180 @@ export function MortgageDashboard({ lastSyncTime }: MortgageDashboardProps) {
               </tr>
             </thead>
             <tbody>
-              {sim.termSummaries.map(term => (
-                <tr key={term.termNumber}>
-                  <td style={{ fontWeight: 600 }}>
-                    Term {term.termNumber}{' '}
-                    {term.isCurrent && (
-                      <span style={{ fontSize: '0.7rem', padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'var(--color-success-bg)', color: 'var(--color-success)', marginLeft: '0.25rem' }}>
-                        Current
-                      </span>
-                    )}
-                    {term.isProjected && (
-                      <span style={{ fontSize: '0.7rem', padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(129, 140, 248, 0.15)', color: 'var(--color-primary)', marginLeft: '0.25rem' }}>
-                        Projected
-                      </span>
-                    )}
-                  </td>
-                  <td style={{ color: 'var(--color-text-secondary)' }}>
-                    {formatMonthYear(term.startDate)} – {formatMonthYear(term.endDate)}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>{term.ratePct.toFixed(2)}%</td>
-                  <td style={{ textAlign: 'right' }}>{formatCurrency(term.minPayment)}</td>
-                  <td style={{ textAlign: 'right', color: term.extraMonthly > 0 ? 'var(--color-success)' : 'var(--color-text-secondary)' }}>
-                    {formatCurrency(term.extraMonthly)}
-                  </td>
-                  <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(term.totalPayment)}</td>
-                  <td style={{ textAlign: 'right', color: 'var(--color-success)' }}>{formatCurrency(term.principalPaid, 0)}</td>
-                  <td style={{ textAlign: 'right', color: 'var(--color-danger)' }}>{formatCurrency(term.interestPaid, 0)}</td>
-                  <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(term.endingBalance, 0)}</td>
-                </tr>
-              ))}
+              {sim.termSummaries.map(term => {
+                const draft = termDrafts[term.termNumber];
+                const rateDisplayValue =
+                  draft?.rateInput !== undefined ? draft.rateInput : term.ratePct.toFixed(2);
+                const extraDisplayValue =
+                  draft?.extraInput !== undefined
+                    ? draft.extraInput
+                    : term.extraMonthly > 0
+                      ? term.extraMonthly.toFixed(2)
+                      : '0';
+                const extraPctOfMin = term.minPayment > 0 ? (term.extraMonthly / term.minPayment) * 100 : 0;
+                const privilegeAmount = term.minPayment * (config.prepaymentPrivilegePct / 100);
+                const isOverPrivilege = extraPctOfMin > config.prepaymentPrivilegePct + 0.5;
+                const showTopUpShortcut = Math.abs(term.extraMonthly - privilegeAmount) > 0.5;
+
+                return (
+                  <tr key={term.termNumber}>
+                    <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      Term {term.termNumber}{' '}
+                      {term.isCurrent && (
+                        <span style={{ fontSize: '0.7rem', padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'var(--color-success-bg)', color: 'var(--color-success)', marginLeft: '0.25rem' }}>
+                          Current
+                        </span>
+                      )}
+                      {term.isProjected && (
+                        <span style={{ fontSize: '0.7rem', padding: '0.15rem 0.45rem', borderRadius: '4px', background: 'rgba(129, 140, 248, 0.15)', color: 'var(--color-primary)', marginLeft: '0.25rem' }}>
+                          Projected
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                      {formatMonthYear(term.startDate)} – {formatMonthYear(term.endDate)}
+                      {term.paidOffInTerm && (
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '0.15rem 0.45rem',
+                            borderRadius: '4px',
+                            background: 'var(--color-success-bg)',
+                            color: 'var(--color-success)',
+                            border: '1px solid var(--color-success-border)',
+                            marginLeft: '0.45rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Paid Off
+                          {term.monthsPaid < config.termYears * 12 ? ` (${term.monthsPaid} mos)` : ''}
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {term.isProjected ? (
+                        <div className="table-inline-input-group">
+                          <input
+                            type="number"
+                            className="table-inline-input"
+                            style={{ width: '58px' }}
+                            step="0.05"
+                            min="0"
+                            max="20"
+                            aria-label={`Term ${term.termNumber} interest rate percentage`}
+                            value={rateDisplayValue}
+                            onChange={e => updateTermDraft(term.termNumber, 'rateInput', e.target.value)}
+                            onBlur={e => {
+                              if (e.target.value.trim() === '') {
+                                updateTermDraft(term.termNumber, 'rateInput', undefined);
+                              }
+                            }}
+                          />
+                          <span className="table-inline-affix">%</span>
+                        </div>
+                      ) : (
+                        `${term.ratePct.toFixed(2)}%`
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(term.minPayment)}</td>
+                    <td
+                      style={{
+                        textAlign: 'right',
+                        color: term.extraMonthly > 0 ? 'var(--color-success)' : 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {term.isProjected ? (
+                        <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem' }}>
+                          <div className="table-inline-input-group">
+                            <span className="table-inline-affix">$</span>
+                            <input
+                              type="number"
+                              className="table-inline-input"
+                              style={{ width: '78px' }}
+                              step="25"
+                              min="0"
+                              aria-label={`Term ${term.termNumber} extra monthly payment`}
+                              value={extraDisplayValue}
+                              onChange={e => updateTermDraft(term.termNumber, 'extraInput', e.target.value)}
+                              onBlur={e => {
+                                if (e.target.value.trim() === '') {
+                                  updateTermDraft(term.termNumber, 'extraInput', '0');
+                                }
+                              }}
+                            />
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.7rem' }}>
+                            <span style={{ color: isOverPrivilege ? 'var(--color-warning)' : 'var(--color-text-muted)' }}>
+                              {extraPctOfMin.toFixed(1)}% of min
+                            </span>
+                            {term.extraMonthly > 0 && (
+                              <button
+                                type="button"
+                                className="table-mini-btn"
+                                onClick={() => updateTermDraft(term.termNumber, 'extraInput', '0')}
+                              >
+                                $0
+                              </button>
+                            )}
+                            {showTopUpShortcut && (
+                              <button
+                                type="button"
+                                className="table-mini-btn"
+                                onClick={() =>
+                                  updateTermDraft(term.termNumber, 'extraInput', privilegeAmount.toFixed(2))
+                                }
+                              >
+                                +{config.prepaymentPrivilegePct}%
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        formatCurrency(term.extraMonthly)
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {formatCurrency(term.totalPayment)}
+                    </td>
+                    <td style={{ textAlign: 'right', color: 'var(--color-success)', whiteSpace: 'nowrap' }}>
+                      {formatCurrency(term.principalPaid, 0)}
+                    </td>
+                    <td style={{ textAlign: 'right', color: 'var(--color-danger)', whiteSpace: 'nowrap' }}>
+                      {formatCurrency(term.interestPaid, 0)}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {formatCurrency(term.endingBalance, 0)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Loan Total</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <span style={{ fontWeight: 600 }}>Actual End: {formatMonthYear(sim.acceleratedPayoffDate)}</span>
+                  {sim.monthsSaved > 0 && (
+                    <span style={{ color: 'var(--color-success)', marginLeft: '0.45rem', fontSize: '0.78rem', fontWeight: 600 }}>
+                      {formatDurationMonths(sim.monthsSaved)} saved
+                    </span>
+                  )}
+                </td>
+                <td colSpan={4} style={{ textAlign: 'right', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                  Interest Saved:{' '}
+                  <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>
+                    {formatCurrency(sim.totalInterestSaved, 0)}
+                  </span>
+                </td>
+                <td style={{ textAlign: 'right', color: 'var(--color-success)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  {formatCurrency(totalPrincipalPaid, 0)}
+                </td>
+                <td style={{ textAlign: 'right', color: 'var(--color-danger)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  {formatCurrency(sim.acceleratedTotalInterest, 0)}
+                </td>
+                <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>$0</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

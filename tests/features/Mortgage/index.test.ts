@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   getCanadianMonthlyRate,
   calculateCanadianMonthlyPayment,
+  calculateRemainingAmortizationMonths,
   parseMortgageConfig,
   simulateCanadianMortgage,
 } from '../../../shared/features/Mortgage/index.js';
@@ -22,6 +23,22 @@ describe('Canadian mortgage compounding math', () => {
   it('handles 0% interest rate gracefully', () => {
     expect(getCanadianMonthlyRate(0)).toBe(0);
     expect(calculateCanadianMonthlyPayment(120000, 0, 120)).toBeCloseTo(1000, 2);
+  });
+
+  it('computes effective remaining amortization after prepayments', () => {
+    const rate = 5.0;
+    const minPayment = calculateCanadianMonthlyPayment(500000, rate, 300);
+    const monthlyRate = getCanadianMonthlyRate(rate);
+
+    // Simulate 60 months of minimum-only payments
+    let balance = 500000;
+    for (let m = 0; m < 60; m++) {
+      balance -= minPayment - balance * monthlyRate;
+    }
+    expect(calculateRemainingAmortizationMonths(balance, rate, minPayment, 240)).toBe(240);
+
+    // With a much lower prepaid balance, remaining amortization drops well below 180 months
+    expect(calculateRemainingAmortizationMonths(300000, rate, minPayment, 240)).toBeLessThan(180);
   });
 });
 
@@ -110,13 +127,13 @@ describe('simulateCanadianMortgage', () => {
     expect(sim.isOnTrackForPrepayment).toBe(true);
     expect(sim.nextRenewalDate).toBe('2030-01-01');
     expect(sim.monthsUntilRenewal).toBe(36);
-    expect(sim.remainingAmortizationMonthsAtRenewal).toBe(180); // 15 years left
+    // Term 2's 20% prepayments permanently shorten remaining amortization below the 15-year (180 mo) contractual mark
+    expect(sim.remainingAmortizationMonthsAtRenewal).toBeLessThan(180);
     expect(sim.renewalExtraMonthly).toBeCloseTo(sim.renewalMinPayment * 0.2, 2);
     expect(sim.renewalTotalPayment).toBeCloseTo(sim.renewalMinPayment * 1.2, 2);
-    // Re-amortizing at each 5-year renewal lowers contractual min payment each term,
-    // saving 10 months and ~$37.7k in interest on the accelerated 20% top-up path.
-    expect(sim.monthsSaved).toBe(10);
-    expect(sim.totalInterestSaved).toBeGreaterThan(37000);
+    // Preserving shortened amortization at renewals saves ~5 years (59 mos) and ~$59.5k in interest
+    expect(sim.monthsSaved).toBeGreaterThanOrEqual(48);
+    expect(sim.totalInterestSaved).toBeGreaterThan(59000);
     expect(sim.acceleratedPayoffDate < sim.baselinePayoffDate).toBe(true);
     expect(sim.termSummaries.some(t => t.isCurrent)).toBe(true);
     expect(sim.termSummaries.some(t => t.isProjected)).toBe(true);
@@ -155,5 +172,84 @@ describe('simulateCanadianMortgage', () => {
       { renewalRatePct: 4.5, renewalTopUpPct: 20, now }
     );
     expect(aboveSim.prepaymentStatus).toBe('above-limit');
+  });
+
+  it('supports setting projected extra monthly payments to $0 via termOverrides', () => {
+    const now = new Date(2027, 0, 1);
+    const defaultSim = simulateCanadianMortgage(baseConfig, null, {
+      renewalRatePct: 4.5,
+      renewalTopUpPct: 20,
+      now,
+    });
+    const zeroExtraSim = simulateCanadianMortgage(baseConfig, null, {
+      renewalRatePct: 4.5,
+      renewalTopUpPct: 20,
+      termOverrides: {
+        3: { extraMonthly: 0 },
+        4: { extraMonthly: 0 },
+        5: { extraMonthly: 0 },
+      },
+      now,
+    });
+
+    const projected = zeroExtraSim.termSummaries.filter(t => t.isProjected);
+    expect(projected.length).toBeGreaterThan(0);
+    for (const term of projected) {
+      expect(term.extraMonthly).toBe(0);
+    }
+
+    const lastTerm = zeroExtraSim.termSummaries[zeroExtraSim.termSummaries.length - 1];
+    expect(lastTerm.paidOffInTerm).toBe(true);
+    expect(lastTerm.endDate).toBe(zeroExtraSim.acceleratedPayoffDate);
+    // Even with $0 extra in Terms 3-5, Term 2's prepayments permanently saved >12 months vs baseline
+    expect(zeroExtraSim.monthsSaved).toBeGreaterThan(12);
+    expect(zeroExtraSim.acceleratedPayoffDate < zeroExtraSim.baselinePayoffDate).toBe(true);
+    expect(zeroExtraSim.acceleratedPayoffDate > defaultSim.acceleratedPayoffDate).toBe(true);
+    expect(zeroExtraSim.renewalExtraMonthly).toBe(0);
+    expect(zeroExtraSim.renewalTopUpPct).toBe(0);
+    expect(zeroExtraSim.totalInterestSaved).toBeLessThan(defaultSim.totalInterestSaved);
+  });
+
+  it('applies custom per-term rates and higher extra payments, updating payoff date and next renewal metrics', () => {
+    const now = new Date(2027, 0, 1);
+    const defaultSim = simulateCanadianMortgage(baseConfig, null, {
+      renewalRatePct: 4.5,
+      renewalTopUpPct: 20,
+      now,
+    });
+
+    const customSim = simulateCanadianMortgage(baseConfig, null, {
+      renewalRatePct: 4.5,
+      renewalTopUpPct: 20,
+      termOverrides: {
+        3: { ratePct: 3.75, extraMonthly: 1800 },
+        4: { ratePct: 4.25, extraMonthly: 2200 },
+        5: { ratePct: 4.0, extraMonthly: 0 },
+      },
+      now,
+    });
+
+    const term3 = customSim.termSummaries.find(t => t.termNumber === 3);
+    expect(term3).toBeDefined();
+    expect(term3?.ratePct).toBe(3.75);
+    expect(term3?.extraMonthly).toBe(1800);
+
+    // Next renewal metrics reflect Term 3 overrides
+    expect(customSim.renewalRatePct).toBe(3.75);
+    expect(customSim.renewalExtraMonthly).toBe(1800);
+    expect(customSim.renewalMinPayment).toBeCloseTo(term3!.minPayment, 2);
+    expect(customSim.renewalTotalPayment).toBeCloseTo(term3!.minPayment + 1800, 2);
+    expect(customSim.renewalTopUpPct).toBeCloseTo((1800 / term3!.minPayment) * 100, 4);
+
+    // Higher extra payments pay off earlier, before Term 5 starts
+    expect(customSim.termSummaries.some(t => t.termNumber === 5)).toBe(false);
+    const lastTerm = customSim.termSummaries[customSim.termSummaries.length - 1];
+    expect(lastTerm.termNumber).toBe(4);
+    expect(lastTerm.paidOffInTerm).toBe(true);
+    expect(lastTerm.monthsPaid).toBeLessThan(60);
+    expect(lastTerm.endDate).toBe(customSim.acceleratedPayoffDate);
+    expect(customSim.acceleratedPayoffDate < defaultSim.acceleratedPayoffDate).toBe(true);
+    expect(customSim.monthsSaved).toBeGreaterThan(defaultSim.monthsSaved);
+    expect(customSim.totalInterestSaved).toBeGreaterThan(defaultSim.totalInterestSaved);
   });
 });

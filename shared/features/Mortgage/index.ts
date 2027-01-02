@@ -8,10 +8,13 @@ import type {
   MortgageConfig,
   MortgageSimulationResult,
   MortgageTermConfig,
+  MortgageTermOverride,
   MortgageTermSummary,
   MortgageYearlyBreakdown,
   PrepaymentStatus,
 } from '../../types/Mortgage.js';
+
+export type { MortgageTermOverride };
 
 const DEFAULT_ACCOUNT_NAME = 'Mortgage';
 const DEFAULT_AMORTIZATION_YEARS = 25;
@@ -97,6 +100,33 @@ export function calculateCanadianMonthlyPayment(
 }
 
 /**
+ * Calculates how many monthly payments remain to pay off `balance` at the given
+ * Canadian nominal rate (semi-annual compounding) and current minimum payment.
+ * Prepayments permanently shorten this remaining amortization across renewals.
+ */
+export function calculateRemainingAmortizationMonths(
+  balance: number,
+  annualRatePct: number,
+  monthlyPayment: number,
+  maxMonths: number
+): number {
+  if (balance <= PAYOFF_EPSILON) return 0;
+  const safeMax = Math.max(1, Math.round(maxMonths));
+  if (!Number.isFinite(monthlyPayment) || monthlyPayment <= 0) return safeMax;
+  const i = getCanadianMonthlyRate(annualRatePct);
+  if (i === 0) {
+    return Math.min(safeMax, Math.max(1, Math.ceil(balance / monthlyPayment)));
+  }
+  const interestOnly = balance * i;
+  if (monthlyPayment <= interestOnly) return safeMax;
+  const ratio = interestOnly / monthlyPayment;
+  if (ratio >= 1) return safeMax;
+  const exactMonths = -Math.log(1 - ratio) / Math.log(1 + i);
+  if (!Number.isFinite(exactMonths) || exactMonths <= 0) return 1;
+  return Math.min(safeMax, Math.max(1, Math.round(exactMonths)));
+}
+
+/**
  * Parses ACTUAL_MORTGAGE env var JSON into a validated MortgageConfig object.
  * Returns null if unset, empty, or invalid.
  */
@@ -169,6 +199,7 @@ export function parseMortgageConfig(raw: string | undefined): MortgageConfig | n
 export interface MortgageSimulationOptions {
   renewalRatePct?: number;
   renewalTopUpPct?: number;
+  termOverrides?: Record<number, MortgageTermOverride>;
   now?: Date;
 }
 
@@ -200,6 +231,9 @@ export function simulateCanadianMortgage(
   const termMonths = config.termYears * 12;
   const currentTermIndex = Math.floor(elapsedAtNow / termMonths);
 
+  const getTermOverride = (termNumber: number): MortgageTermOverride | undefined =>
+    options.termOverrides?.[termNumber];
+
   // --- Path A: Contractual Minimum-Only Baseline ---
   let baseBal = config.originalPrincipal;
   let baseMonthIdx = 0;
@@ -212,7 +246,16 @@ export function simulateCanadianMortgage(
   while (baseBal > PAYOFF_EPSILON && baseMonthIdx < MAX_SIMULATION_MONTHS) {
     if (baseMonthIdx > 0 && baseMonthIdx % termMonths === 0) {
       const termIdx = Math.floor(baseMonthIdx / termMonths);
-      baseRatePct = config.terms[termIdx]?.ratePct ?? renewalRatePct;
+      const projectedOverride = termIdx > currentTermIndex ? getTermOverride(termIdx + 1) : undefined;
+      if (
+        projectedOverride?.ratePct !== undefined &&
+        Number.isFinite(projectedOverride.ratePct) &&
+        projectedOverride.ratePct >= 0
+      ) {
+        baseRatePct = projectedOverride.ratePct;
+      } else {
+        baseRatePct = config.terms[termIdx]?.ratePct ?? renewalRatePct;
+      }
       baseMonthlyRate = getCanadianMonthlyRate(baseRatePct);
       const remainingContractual = Math.max(1, totalAmortizationMonths - baseMonthIdx);
       basePayment = calculateCanadianMonthlyPayment(baseBal, baseRatePct, remainingContractual);
@@ -253,9 +296,15 @@ export function simulateCanadianMortgage(
   const termSummaries: MortgageTermSummary[] = [];
   let termAccumulator: MortgageTermSummary | null = null;
 
-  const finalizeTerm = (term: MortgageTermSummary | null, endingBalance: number) => {
+  const finalizeTerm = (term: MortgageTermSummary | null, endingBalance: number, finalPayoffDate?: string) => {
     if (!term) return;
     term.endingBalance = Math.max(0, endingBalance);
+    if (term.endingBalance <= PAYOFF_EPSILON) {
+      term.paidOffInTerm = true;
+      if (finalPayoffDate) {
+        term.endDate = finalPayoffDate;
+      }
+    }
     termSummaries.push(term);
   };
 
@@ -283,18 +332,32 @@ export function simulateCanadianMortgage(
 
       const termIdx = Math.floor(accMonthIdx / termMonths);
       const remainingContractual = Math.max(1, totalAmortizationMonths - accMonthIdx);
+      // Preserve amortization shortened by prior prepayments using the outgoing term's rate & min payment
+      const effectiveRemainingMonths = calculateRemainingAmortizationMonths(
+        accBal,
+        activeRatePct,
+        activeMinPayment,
+        remainingContractual
+      );
       const explicitTerm = config.terms[termIdx];
 
       if (termIdx <= currentTermIndex && explicitTerm) {
         activeRatePct = explicitTerm.ratePct;
         activeMinPayment =
           explicitTerm.monthlyPaymentOverride ??
-          calculateCanadianMonthlyPayment(accBal, activeRatePct, remainingContractual);
+          calculateCanadianMonthlyPayment(accBal, activeRatePct, effectiveRemainingMonths);
         activeExtraMonthly = explicitTerm.extraMonthly;
       } else {
-        activeRatePct = renewalRatePct;
-        activeMinPayment = calculateCanadianMonthlyPayment(accBal, activeRatePct, remainingContractual);
-        activeExtraMonthly = activeMinPayment * (renewalTopUpPct / 100.0);
+        const override = getTermOverride(termIdx + 1);
+        activeRatePct =
+          override?.ratePct !== undefined && Number.isFinite(override.ratePct) && override.ratePct >= 0
+            ? override.ratePct
+            : renewalRatePct;
+        activeMinPayment = calculateCanadianMonthlyPayment(accBal, activeRatePct, effectiveRemainingMonths);
+        activeExtraMonthly =
+          override?.extraMonthly !== undefined && Number.isFinite(override.extraMonthly) && override.extraMonthly >= 0
+            ? override.extraMonthly
+            : activeMinPayment * (renewalTopUpPct / 100.0);
       }
       activeMonthlyRate = getCanadianMonthlyRate(activeRatePct);
 
@@ -322,6 +385,8 @@ export function simulateCanadianMortgage(
         endingBalance: accBal,
         principalPaid: 0,
         interestPaid: 0,
+        monthsPaid: 0,
+        paidOffInTerm: false,
         isCurrent: termIdx === currentTermIndex,
         isProjected: termIdx > currentTermIndex,
       };
@@ -337,6 +402,7 @@ export function simulateCanadianMortgage(
 
     termAccumulator.principalPaid += principal;
     termAccumulator.interestPaid += interest;
+    termAccumulator.monthsPaid += 1;
     termAccumulator.endingBalance = accBal;
 
     const ym = addMonths(openYM, accMonthIdx);
@@ -347,7 +413,12 @@ export function simulateCanadianMortgage(
     accMonthIdx += 1;
   }
 
-  finalizeTerm(termAccumulator, accBal);
+  const acceleratedPayoffDate =
+    accMonthIdx > 0
+      ? formatYearMonthDate(addMonths(openYM, accMonthIdx - 1), openParsed.day)
+      : formatYearMonthDate(nowYM, openParsed.day);
+
+  finalizeTerm(termAccumulator, accBal, acceleratedPayoffDate);
 
   if (!anchored) {
     currentBalanceAtNow = liveBalance !== null ? Math.max(0, liveBalance) : accBal;
@@ -355,11 +426,6 @@ export function simulateCanadianMortgage(
     currentMinPayment = activeMinPayment;
     currentExtraMonthly = activeExtraMonthly;
   }
-
-  const acceleratedPayoffDate =
-    accMonthIdx > 0
-      ? formatYearMonthDate(addMonths(openYM, accMonthIdx - 1), openParsed.day)
-      : formatYearMonthDate(nowYM, openParsed.day);
 
   // Current monthly P vs I breakdown on the live balance
   const currentMonthlyRate = getCanadianMonthlyRate(currentTermRatePct);
@@ -387,24 +453,50 @@ export function simulateCanadianMortgage(
   // Next renewal metrics
   const nextRenewalMonthIdx = (currentTermIndex + 1) * termMonths;
   const monthsUntilRenewal = Math.max(0, nextRenewalMonthIdx - elapsedAtNow);
-  const remainingAmortizationMonthsAtRenewal = Math.max(0, totalAmortizationMonths - nextRenewalMonthIdx);
+  const remainingContractualAtRenewal = Math.max(0, totalAmortizationMonths - nextRenewalMonthIdx);
   const currentTermSummary = termSummaries.find(t => t.termNumber === currentTermIndex + 1);
   const projectedBalanceAtRenewal = currentTermSummary?.endingBalance ?? 0;
+  const remainingAmortizationMonthsAtRenewal =
+    projectedBalanceAtRenewal > PAYOFF_EPSILON && remainingContractualAtRenewal > 0
+      ? calculateRemainingAmortizationMonths(
+          projectedBalanceAtRenewal,
+          currentTermRatePct,
+          currentMinPayment,
+          remainingContractualAtRenewal
+        )
+      : 0;
   const nextRenewalDate =
     projectedBalanceAtRenewal > PAYOFF_EPSILON
       ? formatYearMonthDate(addMonths(openYM, nextRenewalMonthIdx), openParsed.day)
       : null;
 
+  const nextTermOverride = getTermOverride(currentTermIndex + 2);
+  const effectiveNextRenewalRate =
+    nextTermOverride?.ratePct !== undefined && Number.isFinite(nextTermOverride.ratePct) && nextTermOverride.ratePct >= 0
+      ? nextTermOverride.ratePct
+      : renewalRatePct;
+
   const renewalMinPayment =
     projectedBalanceAtRenewal > PAYOFF_EPSILON && remainingAmortizationMonthsAtRenewal > 0
       ? calculateCanadianMonthlyPayment(
           projectedBalanceAtRenewal,
-          renewalRatePct,
+          effectiveNextRenewalRate,
           remainingAmortizationMonthsAtRenewal
         )
       : 0;
-  const renewalExtraMonthly = renewalMinPayment * (renewalTopUpPct / 100.0);
+  const hasExplicitNextExtra =
+    nextTermOverride?.extraMonthly !== undefined &&
+    Number.isFinite(nextTermOverride.extraMonthly) &&
+    nextTermOverride.extraMonthly >= 0;
+  const renewalExtraMonthly = hasExplicitNextExtra
+    ? nextTermOverride.extraMonthly!
+    : renewalMinPayment * (renewalTopUpPct / 100.0);
   const renewalTotalPayment = renewalMinPayment + renewalExtraMonthly;
+  const effectiveNextRenewalTopUpPct = hasExplicitNextExtra
+    ? renewalMinPayment > 0
+      ? (renewalExtraMonthly / renewalMinPayment) * 100.0
+      : 0
+    : renewalTopUpPct;
 
   // Yearly breakdown covering all years across baseline & accelerated paths
   const allYears = Array.from(
@@ -449,9 +541,9 @@ export function simulateCanadianMortgage(
     monthsUntilRenewal,
     remainingAmortizationMonthsAtRenewal,
     projectedBalanceAtRenewal,
-    renewalRatePct,
+    renewalRatePct: effectiveNextRenewalRate,
     renewalMinPayment,
-    renewalTopUpPct,
+    renewalTopUpPct: effectiveNextRenewalTopUpPct,
     renewalExtraMonthly,
     renewalTotalPayment,
 

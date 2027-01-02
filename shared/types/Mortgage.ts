@@ -9,6 +9,11 @@ export interface MortgageTermConfig {
   monthlyPaymentOverride: number | null;
 }
 
+export interface MortgageTermOverride {
+  ratePct?: number;
+  extraMonthly?: number;
+}
+
 export interface MortgageConfig {
   accountName: string;
   openDate: string; // YYYY-MM-DD
@@ -35,6 +40,8 @@ export interface MortgageTermSummary {
   endingBalance: number;
   principalPaid: number;
   interestPaid: number;
+  monthsPaid: number;
+  paidOffInTerm: boolean;
   isCurrent: boolean;
   isProjected: boolean;
 }
