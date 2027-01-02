@@ -228,6 +228,132 @@ describe('annualizeScheduleAmount', () => {
       )
     ).toBe(0);
   });
+
+  it('counts exact current-year occurrences for 6-month, 12-month, and after_n_occurrences schedules', () => {
+    // Daddy TFSA: 6-month Jan-Jun @ $1,250/mo = $7,500/yr
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_daddy',
+          raw_amount: -125000,
+          raw_date: JSON.stringify({
+            start: '2027-01-01',
+            interval: 1,
+            frequency: 'monthly',
+            patterns: [],
+            endMode: 'on_date',
+            endDate: '2027-06-02',
+          }),
+        },
+        'tfsa_daddy',
+        now
+      )
+    ).toBe(7500);
+
+    // Mommy TFSA: 6-month Jul-Dec @ $1,250/mo = $7,500/yr
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_mommy',
+          raw_amount: -125000,
+          raw_date: JSON.stringify({
+            start: '2027-07-01',
+            interval: 1,
+            frequency: 'monthly',
+            patterns: [],
+            endMode: 'on_date',
+            endDate: '2027-12-02',
+          }),
+        },
+        'tfsa_mommy',
+        now
+      )
+    ).toBe(7500);
+
+    // 12-month equal split @ $625/mo = $7,500/yr
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_even',
+          raw_amount: -62500,
+          raw_date: JSON.stringify({
+            start: '2027-01-01',
+            interval: 1,
+            frequency: 'monthly',
+            patterns: [],
+            endMode: 'on_date',
+            endDate: '2027-12-31',
+          }),
+        },
+        'tfsa_even',
+        now
+      )
+    ).toBe(7500);
+
+    // after_n_occurrences starting Jan 2027 for 6 months = $7,500
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_n',
+          raw_amount: -125000,
+          raw_date: JSON.stringify({
+            start: '2027-01-01',
+            interval: 1,
+            frequency: 'monthly',
+            endMode: 'after_n_occurrences',
+            endOccurrences: 6,
+          }),
+        },
+        'tfsa_n',
+        now
+      )
+    ).toBe(7500);
+
+    // after_n_occurrences straddling 2026 -> 2027: Oct, Nov, Dec 2026 + Jan, Feb 2027 (2 in 2027)
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_straddle',
+          raw_amount: -50000,
+          raw_date: JSON.stringify({
+            start: '2026-10-01',
+            interval: 1,
+            frequency: 'monthly',
+            endMode: 'after_n_occurrences',
+            endOccurrences: 5,
+          }),
+        },
+        'tfsa_straddle',
+        now
+      )
+    ).toBe(1000);
+
+    // Semi-monthly patterns bounded Jan 1 - Jun 30 = 12 occurrences @ $200 = $2,400
+    expect(
+      annualizeScheduleAmount(
+        {
+          account_id: 'checking',
+          payee_transfer_acct: 'tfsa_semi',
+          raw_amount: -20000,
+          raw_date: JSON.stringify({
+            start: '2027-01-01',
+            interval: 1,
+            frequency: 'monthly',
+            patterns: [{ value: 1, type: 'day' }, { value: 15, type: 'day' }],
+            endMode: 'on_date',
+            endDate: '2027-06-30',
+          }),
+        },
+        'tfsa_semi',
+        now
+      )
+    ).toBe(2400);
+  });
 });
 
 describe('buildGroupProjection', () => {
