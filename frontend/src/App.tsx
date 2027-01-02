@@ -11,6 +11,7 @@ import {
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -21,12 +22,14 @@ import { MonthlySpendingOverview } from './features/MonthlySpending/ui';
 import { MonthlyCashflowSankey } from './features/CashflowSankey/ui';
 import { BudgetEnvelopeHealth } from './features/BudgetEnvelope/ui';
 import { InvestmentProjectionsDashboard } from './features/InvestmentProjections/ui';
+import { MortgageDashboard } from './features/Mortgage/ui';
 
 ChartJS.register(
   CategoryScale,
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -72,6 +75,7 @@ interface AppConfig {
     budget_tracking: string[];
   };
   hasInvestments: boolean;
+  hasMortgage: boolean;
 }
 
 interface DashboardData {
@@ -105,7 +109,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<{ isSyncing: boolean; lastSyncTime: string | null; syncError: string | null } | null>(null);
 
   // Page selector state
-  const [activePage, setActivePage] = useState<'dashboard' | 'investments'>('dashboard');
+  const [activePage, setActivePage] = useState<'dashboard' | 'investments' | 'mortgage'>('dashboard');
 
   const fetchSyncStatus = useCallback(async () => {
     try {
@@ -296,7 +300,7 @@ export default function App() {
       </header>
 
       {/* Page Selector Tabs */}
-      {config.hasInvestments && (
+      {(config.hasInvestments || config.hasMortgage) && (
         <div className="tabs-container" style={{ marginBottom: '2rem' }}>
           <button
             className={`tab-button ${activePage === 'dashboard' ? 'active' : ''}`}
@@ -304,12 +308,22 @@ export default function App() {
           >
             Dashboard
           </button>
-          <button
-            className={`tab-button ${activePage === 'investments' ? 'active' : ''}`}
-            onClick={() => setActivePage('investments')}
-          >
-            Investments
-          </button>
+          {config.hasInvestments && (
+            <button
+              className={`tab-button ${activePage === 'investments' ? 'active' : ''}`}
+              onClick={() => setActivePage('investments')}
+            >
+              Investments
+            </button>
+          )}
+          {config.hasMortgage && (
+            <button
+              className={`tab-button ${activePage === 'mortgage' ? 'active' : ''}`}
+              onClick={() => setActivePage('mortgage')}
+            >
+              Mortgage
+            </button>
+          )}
         </div>
       )}
 
@@ -415,6 +429,10 @@ export default function App() {
 
       {activePage === 'investments' && (
         <InvestmentProjectionsDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
+      )}
+
+      {activePage === 'mortgage' && (
+        <MortgageDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
       )}
     </div>
   );

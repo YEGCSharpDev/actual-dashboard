@@ -1,5 +1,6 @@
 import { parsePaydaySchedules } from '../features/Paydays/index.js';
 import { parseInvestmentAccounts } from '../features/InvestmentAccounts/index.js';
+import { parseMortgageConfig } from '../features/Mortgage/index.js';
 
 export const cleanEnvString = (val: string | undefined, defaultVal: string = ''): string => {
   if (!val) return defaultVal;
@@ -46,8 +47,11 @@ export const holidayIncludeOptional = cleanEnvString(process.env.ACTUAL_HOLIDAY_
 const investmentAccountGroups = parseInvestmentAccounts(process.env.ACTUAL_INVESTMENT_ACCOUNTS);
 const budgetTracking = parseJsonEnvArray(process.env.ACTUAL_BUDGET_TRACKING);
 
+export const mortgageConfig = parseMortgageConfig(process.env.ACTUAL_MORTGAGE);
+
 export const investmentConfig = {
   groups: investmentAccountGroups,
   budgetTracking,
   hasInvestments: investmentAccountGroups.length > 0,
+  hasMortgage: mortgageConfig !== null,
 } as const;

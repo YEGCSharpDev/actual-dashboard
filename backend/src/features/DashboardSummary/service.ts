@@ -22,6 +22,7 @@ export class DashboardSummaryService {
         budget_tracking: investmentConfig.budgetTracking,
       },
       hasInvestments: investmentConfig.hasInvestments,
+      hasMortgage: investmentConfig.hasMortgage,
     };
 
     return {

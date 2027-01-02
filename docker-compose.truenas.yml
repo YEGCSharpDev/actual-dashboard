@@ -39,3 +39,6 @@ services:
       # Each entry creates a tab. Use "group" + "accounts" for shared room, or flat "account_name" shorthand.
       # Omit "total_room_available" if unknown; the UI will remind you to configure it.
       - ACTUAL_INVESTMENT_ACCOUNTS=[{"group":"Person 1 TFSA","halfway_projection_year":15,"full_projection_year":30,"yearly_max_contribution":7000,"total_room_available":50000,"accounts":[{"account_name":"ATB TFSA","default_return_pct":4.0},{"account_name":"Wealthsimple TFSA","default_return_pct":8.0}]},{"account_name":"Kids RESP","halfway_projection_year":5,"full_projection_year":10,"yearly_max_contribution":2500,"total_room_available":50000,"default_return_pct":5.0}]
+
+      # 5. Optional: Canadian Mortgage Payoff Calculator (semi-annual compounding)
+      # - ACTUAL_MORTGAGE={"account_name":"Mortgage","open_date":"2019-06-01","original_principal":450000,"purchase_price":500000,"amortization_years":25,"term_years":5,"prepayment_privilege_pct":20,"default_renewal_rate_pct":4.5,"terms":[{"rate_pct":2.89,"extra_monthly":0},{"rate_pct":4.99,"extra_monthly":515}]}
