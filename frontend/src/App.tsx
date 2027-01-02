@@ -20,7 +20,6 @@ import {
 import { MonthlySpendingOverview } from './features/MonthlySpending/ui';
 import { MonthlyCashflowSankey } from './features/CashflowSankey/ui';
 import { BudgetEnvelopeHealth } from './features/BudgetEnvelope/ui';
-import { TFSAContributionsYTD } from './features/TFSAContributions/ui';
 import { InvestmentProjectionsDashboard } from './features/InvestmentProjections/ui';
 
 ChartJS.register(
@@ -70,40 +69,9 @@ interface Transaction {
 
 interface AppConfig {
   categories: {
-    tfsa_tracking: string[];
     budget_tracking: string[];
   };
-  resp: {
-    identifier: string;
-    horizon_years: number;
-    default_return_pct: number;
-    monthly_contribution: number;
-  };
-  rrsp: {
-    identifier: string;
-    horizon_years: number;
-    default_return_pct: number;
-    annual_contribution: number;
-  };
-  tfsa: {
-    horizon_years: number;
-    ytd_limit: number;
-    total_room: number;
-    base: {
-      identifier: string;
-      default_return_pct: number;
-      monthly_contribution: number;
-    };
-    catchup: {
-      identifier: string;
-      default_return_pct: number;
-      catchup_year_contribution: number;
-    };
-  };
   hasInvestments: boolean;
-  hasRESP: boolean;
-  hasRRSP: boolean;
-  hasTFSA: boolean;
 }
 
 interface DashboardData {
@@ -446,13 +414,7 @@ export default function App() {
       )}
 
       {activePage === 'investments' && (
-        <>
-          {/* 7. TFSA Contributions YTD */}
-          <TFSAContributionsYTD lastSyncTime={syncStatus?.lastSyncTime || null} />
-
-          {/* 8. Investment Forecasts */}
-          <InvestmentProjectionsDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
-        </>
+        <InvestmentProjectionsDashboard lastSyncTime={syncStatus?.lastSyncTime || null} />
       )}
     </div>
   );

@@ -1,340 +1,196 @@
 /**
  * @file frontend/src/features/InvestmentProjections/ui.tsx
- * @description UI components for the Investment Projections feature slice.
- * Contains interactive sliders to modify expected return rates and displays live
- * compound interest forecasts for RESP, RRSP, and TFSA.
+ * @description Auto-tabbing Investment Groups UI displaying per-group YTD contributions,
+ * total room available (with inline missing-config prompt), contribution velocity chart,
+ * and interactive compound growth projections with schedule-derived recurring contributions.
  */
 
 import { useState } from 'react';
 import { Line } from 'react-chartjs-2';
 import { useInvestmentProjections } from './api';
-import type { 
-  StandardProjectionConfig, 
-  TFSAProjectionConfig,
-  ProjectionSeries 
-} from '@shared/types/InvestmentProjections';
+import type { InvestmentAccountSnapshot } from '@shared/types/InvestmentProjections';
+import { buildGroupProjection } from '../../../../shared/features/InvestmentAccounts/index';
 
 export interface InvestmentProjectionsDashboardProps {
   /** Trigger a refetch if the global sync time updates. */
   lastSyncTime: string | null;
 }
 
-/**
- * Computes a standard investment projection on the frontend.
- * 
- * @param balances Current balances mapped by account name.
- * @param config Standard projection configuration.
- * @param customReturnPct The custom return percentage chosen via slider.
- * @returns The computed projection series.
- */
-function buildStandardForecast(
-  balances: Record<string, number>,
-  config: StandardProjectionConfig,
-  customReturnPct: number
-): ProjectionSeries {
-  const currentYear = new Date().getFullYear();
-  const forecastData: Record<string, number[]> = {};
-  const years: number[] = [];
-  const accountsList = Object.keys(balances);
-  
-  accountsList.forEach(name => forecastData[name] = []);
+const CHART_COLORS = ['#6366f1', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'];
 
-  for (let yearOffset = 0; yearOffset <= config.horizonYears; yearOffset++) {
-    years.push(currentYear + yearOffset);
+function formatContributionBadge(account: InvestmentAccountSnapshot): string {
+  const monthly = Math.round(account.monthlyContribution).toLocaleString();
+  if (account.contributionSource === 'schedule') {
+    return `+$${monthly}/mo from Actual schedule`;
   }
-
-  let totalCurrent = 0;
-  let totalHalfway = 0;
-  let totalFinal = 0;
-  const halfwayOffset = Math.floor(config.horizonYears / 2);
-  const returnRate = customReturnPct / 100.0;
-
-  accountsList.forEach(name => {
-    let currentBalance = balances[name];
-    totalCurrent += currentBalance;
-
-    for (let yearOffset = 0; yearOffset <= config.horizonYears; yearOffset++) {
-      if (yearOffset === halfwayOffset) totalHalfway += currentBalance;
-      if (yearOffset === config.horizonYears) totalFinal += currentBalance;
-
-      forecastData[name].push(currentBalance);
-      
-      // --- MATHEMATICAL GROWTH MODEL (FRONTEND LIVE RECALCULATION) ---
-      // Compound Interest Formula (Annual Compounding + Annual Contribution):
-      // Balance_{t} = Balance_{t-1} * (1 + r) + C
-      // Where:
-      // - r is the expected annual return rate from the slider (e.g., 0.08 for 8%)
-      // - C is the planned annual contribution
-      currentBalance = (currentBalance * (1 + returnRate)) + config.annualContribution;
-    }
-  });
-
-  return { years, forecastData, totalCurrent, totalHalfway, totalFinal };
+  if (account.contributionSource === 'config') {
+    return `+$${monthly}/mo configured`;
+  }
+  return '$0/mo (no schedule found)';
 }
 
-/**
- * Computes the TFSA projection on the frontend, respecting base and catchup logic.
- * 
- * @param balances Current balances mapped by account name.
- * @param config TFSA-specific configuration.
- * @param baseReturnPct Custom return percentage for the base account.
- * @param catchupReturnPct Custom return percentage for the catch-up account.
- * @returns The computed TFSA projection series.
- */
-function buildTFSAForecast(
-  balances: Record<string, number>,
-  config: TFSAProjectionConfig,
-  baseReturnPct: number,
-  catchupReturnPct: number
-): ProjectionSeries {
-  const currentYear = new Date().getFullYear();
-  const accountsList = Object.keys(balances);
-  const years: number[] = [];
-  const forecastData: Record<string, number[]> = {};
-
-  accountsList.forEach(name => forecastData[name] = []);
-
-  for (let yearOffset = 0; yearOffset <= config.horizonYears; yearOffset++) {
-    years.push(currentYear + yearOffset);
-  }
-
-  let totalCurrent = 0;
-  let totalHalfway = 0;
-  let totalFinal = 0;
-  const halfwayOffset = Math.floor(config.horizonYears / 2);
-
-  const catchupMatch = config.catchup.identifier.toUpperCase();
-  const baseAnnualContrib = config.base.monthlyContribution * 12;
-  const wsCatchupYearAnnual = config.catchup.catchupYearContribution;
-  const wsFutureAnnual = config.totalRoom - baseAnnualContrib;
-
-  accountsList.forEach(name => {
-    let currentBalance = balances[name];
-    totalCurrent += currentBalance;
-
-    const upperName = name.toUpperCase();
-    const catchupWords = catchupMatch.split(/\s+/).filter(w => w && w !== 'TFSA');
-    const isCatchup = upperName.includes(catchupMatch) || 
-                      upperName.includes("WEALTHSIMPLE") ||
-                      (catchupWords.length > 0 && catchupWords.every(word => upperName.includes(word)));
-                      
-    const rate = isCatchup ? (catchupReturnPct / 100.0) : (baseReturnPct / 100.0);
-
-    for (let yearOffset = 0; yearOffset <= config.horizonYears; yearOffset++) {
-      if (yearOffset === halfwayOffset) totalHalfway += currentBalance;
-      if (yearOffset === config.horizonYears) totalFinal += currentBalance;
-
-      forecastData[name].push(currentBalance);
-
-      let contrib = baseAnnualContrib;
-      if (isCatchup) {
-        contrib = yearOffset === 0 ? wsCatchupYearAnnual : wsFutureAnnual;
-      }
-
-      // --- MATHEMATICAL GROWTH MODEL (FRONTEND LIVE RECALCULATION) ---
-      // Compound Interest Formula for TFSA (Annual Compounding + Dynamic Contribution):
-      // Balance_{t} = Balance_{t-1} * (1 + r) + C_{t}
-      // Where:
-      // - r is the assigned account rate based on the slider (base or catchup)
-      // - C_{t} is the dynamic contribution logic for the catchup rules
-      currentBalance = (currentBalance * (1 + rate)) + contrib;
-    }
-  });
-
-  return { years, forecastData, totalCurrent, totalHalfway, totalFinal };
-}
-
-/**
- * Main Investment Projections UI Component.
- */
 export function InvestmentProjectionsDashboard({ lastSyncTime }: InvestmentProjectionsDashboardProps) {
   const { data, loading, error } = useInvestmentProjections(lastSyncTime);
 
-  // Return rate sliders state (null means use server default)
-  const [respReturnPctOverride, setRespReturnPct] = useState<number | null>(null);
-  const [rrspReturnPctOverride, setRrspReturnPct] = useState<number | null>(null);
-  const [tfsaBaseReturnPctOverride, setTfsaBaseReturnPct] = useState<number | null>(null);
-  const [tfsaCatchupReturnPctOverride, setTfsaCatchupReturnPct] = useState<number | null>(null);
+  const [selectedGroupName, setSelectedGroupName] = useState<string | null>(null);
+  const [returnOverrides, setReturnOverrides] = useState<Record<string, number>>({});
 
-  // Tab state (null means use first available tab)
-  const [selectedInvestTab, setActiveInvestTab] = useState<'RESP' | 'RRSP' | 'TFSA' | null>(null);
+  if (loading) return <div style={{ color: 'var(--color-text-secondary)' }}>Loading investment data...</div>;
+  if (error) return <div style={{ color: 'var(--color-danger)' }}>Error loading investments: {error}</div>;
+  if (!data || !data.hasInvestments || data.groups.length === 0) return null;
 
-  const respReturnPct = respReturnPctOverride ?? data?.respConfig.defaultReturnPct ?? 0;
-  const rrspReturnPct = rrspReturnPctOverride ?? data?.rrspConfig.defaultReturnPct ?? 0;
-  const tfsaBaseReturnPct = tfsaBaseReturnPctOverride ?? data?.tfsaConfig.base.defaultReturnPct ?? 0;
-  const tfsaCatchupReturnPct = tfsaCatchupReturnPctOverride ?? data?.tfsaConfig.catchup.defaultReturnPct ?? 0;
+  const activeGroup =
+    data.groups.find(g => g.groupName === selectedGroupName) ?? data.groups[0];
 
-  const defaultInvestTab: 'RESP' | 'RRSP' | 'TFSA' | null = data
-    ? (data.hasRESP ? 'RESP' : data.hasRRSP ? 'RRSP' : data.hasTFSA ? 'TFSA' : null)
-    : null;
-  const activeInvestTab = selectedInvestTab ?? defaultInvestTab;
-
-  if (loading) return <div style={{ color: 'var(--color-text-secondary)' }}>Loading investment projections...</div>;
-  if (error) return <div style={{ color: 'var(--color-danger)' }}>Error loading projections: {error}</div>;
-  if (!data || !data.hasInvestments || !activeInvestTab) return null;
-
-  // Compute live projections based on current slider values
-  let liveSeries: ProjectionSeries | null = null;
-  let horizonYears = 10;
-
-  if (activeInvestTab === 'RESP' && data.hasRESP) {
-    horizonYears = data.respConfig.horizonYears;
-    liveSeries = buildStandardForecast(data.respBalances, data.respConfig, respReturnPct);
-  } else if (activeInvestTab === 'RRSP' && data.hasRRSP) {
-    horizonYears = data.rrspConfig.horizonYears;
-    liveSeries = buildStandardForecast(data.rrspBalances, data.rrspConfig, rrspReturnPct);
-  } else if (activeInvestTab === 'TFSA' && data.hasTFSA) {
-    horizonYears = data.tfsaConfig.horizonYears;
-    liveSeries = buildTFSAForecast(data.tfsaBalances, data.tfsaConfig, tfsaBaseReturnPct, tfsaCatchupReturnPct);
+  const overridesForGroup: Record<string, number> = {};
+  for (const acc of activeGroup.accounts) {
+    const key = `${activeGroup.groupName}::${acc.accountName}`;
+    overridesForGroup[acc.accountName] = returnOverrides[key] ?? acc.defaultReturnPct;
   }
 
-  if (!liveSeries) return null;
-
-  const accountsList = Object.keys(liveSeries.forecastData);
   const currentYear = new Date().getFullYear();
-  const halfwayOffset = Math.floor(horizonYears / 2);
-
-  // Chart preparation
-  const colors = ['#6366f1', '#10b981', '#3b82f6', '#f59e0b', '#ec4899'];
-  const chartDatasets = accountsList.map((name, idx) => ({
-    label: name,
-    data: liveSeries!.forecastData[name],
-    borderColor: colors[idx % colors.length],
-    borderWidth: 3,
-    tension: 0.15,
-    pointRadius: 4,
-    pointHoverRadius: 6,
-  }));
+  const liveSeries = buildGroupProjection(
+    activeGroup.accounts,
+    activeGroup.halfwayProjectionYear,
+    activeGroup.fullProjectionYear,
+    overridesForGroup,
+    currentYear
+  );
 
   const chartData = {
     labels: liveSeries.years.map(String),
-    datasets: chartDatasets
+    datasets: activeGroup.accounts.map((acc, idx) => ({
+      label: acc.accountName,
+      data: liveSeries.forecastData[acc.accountName] ?? [],
+      borderColor: CHART_COLORS[idx % CHART_COLORS.length],
+      borderWidth: 3,
+      tension: 0.15,
+      pointRadius: 3,
+      pointHoverRadius: 6,
+    })),
   };
 
   return (
     <>
-      <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
-        Investment Forecasts
-      </h2>
-      
-      {/* Tabs */}
-      <div className="tabs-container">
-        {([
-          data.hasRESP && 'RESP',
-          data.hasRRSP && 'RRSP',
-          data.hasTFSA && 'TFSA'
-        ].filter(Boolean) as ('RESP' | 'RRSP' | 'TFSA')[]).map(tab => (
+      {/* Auto-generated group tabs */}
+      <div className="tabs-container" style={{ marginBottom: '2rem', flexWrap: 'wrap' }}>
+        {data.groups.map(group => (
           <button
-            key={tab}
-            className={`tab-button ${activeInvestTab === tab ? 'active' : ''}`}
-            onClick={() => setActiveInvestTab(tab)}
+            key={group.groupName}
+            className={`tab-button ${activeGroup.groupName === group.groupName ? 'active' : ''}`}
+            onClick={() => setSelectedGroupName(group.groupName)}
           >
-            {tab}
+            {group.groupName}
           </button>
         ))}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        {/* Slider Controls */}
-        <div className="grid-cols-2" style={{ marginBottom: 0 }}>
-          {activeInvestTab === 'RESP' && (
-            <div className="slider-group">
-              <div className="slider-header">
-                <span>RESP Expected YoY Return</span>
-                <span className="slider-value">{respReturnPct}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="15"
-                step="0.5"
-                value={respReturnPct}
-                onChange={e => setRespReturnPct(Number(e.target.value))}
-              />
+      {/* 1. Group Contribution Summary */}
+      <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
+        {activeGroup.groupName} — Contributions (YTD)
+      </h2>
+      <div className="card" style={{ marginBottom: '2rem' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: '1.25rem',
+            marginBottom: activeGroup.yearlyMaxContribution !== null || activeGroup.velocityChart ? '1.5rem' : 0,
+          }}
+        >
+          {activeGroup.accounts.map(acc => (
+            <div
+              className="card metric-card"
+              key={acc.accountName}
+              style={{
+                background: 'rgba(255,255,255,0.02)',
+                borderColor: acc.found ? undefined : 'var(--color-warning-border)',
+              }}
+            >
+              <span className="metric-label">{acc.accountName}</span>
+              <span className="metric-value" style={{ fontSize: '1.4rem' }}>
+                ${acc.ytdContribution.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+              {!acc.found && (
+                <span className="metric-delta" style={{ color: 'var(--color-warning)' }}>
+                  Account not found in Actual
+                </span>
+              )}
             </div>
-          )}
-          {activeInvestTab === 'RRSP' && (
-            <div className="slider-group">
-              <div className="slider-header">
-                <span>RRSP Expected YoY Return</span>
-                <span className="slider-value">{rrspReturnPct}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="15"
-                step="0.5"
-                value={rrspReturnPct}
-                onChange={e => setRrspReturnPct(Number(e.target.value))}
-              />
+          ))}
+
+          <div className="card metric-card" style={{ background: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)' }}>
+            <span className="metric-label" style={{ color: 'var(--color-success)' }}>Yearly Contribution</span>
+            <span className="metric-value" style={{ fontSize: '1.4rem', color: 'var(--color-success)' }}>
+              ${activeGroup.ytdTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+            {activeGroup.yearlyMaxContribution !== null && activeGroup.yearlyMaxContribution > 0 && activeGroup.yearlyProgressPct !== null && (
+              <span className="metric-delta delta-success">
+                ${activeGroup.ytdTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of $
+                {activeGroup.yearlyMaxContribution.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (
+                {(activeGroup.yearlyProgressPct * 100).toFixed(1)}%)
+              </span>
+            )}
+          </div>
+
+          {activeGroup.totalRoomAvailable !== null ? (
+            <div className="card metric-card" style={{ background: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)' }}>
+              <span className="metric-label" style={{ color: 'var(--color-success)' }}>Total Room Available</span>
+              <span className="metric-value" style={{ fontSize: '1.4rem', color: 'var(--color-success)' }}>
+                ${activeGroup.totalRoomAvailable.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+              {activeGroup.totalRoomRemaining !== null && activeGroup.totalRoomProgressPct !== null && (
+                <span className="metric-delta delta-success">
+                  ${activeGroup.totalRoomRemaining.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining (
+                  {(activeGroup.totalRoomProgressPct * 100).toFixed(1)}% used)
+                </span>
+              )}
             </div>
-          )}
-          {activeInvestTab === 'TFSA' && (
-            <>
-              <div className="slider-group">
-                <div className="slider-header">
-                  <span>Base TFSA ({data.tfsaConfig.base.identifier}) YoY Return</span>
-                  <span className="slider-value">{tfsaBaseReturnPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="15"
-                  step="0.5"
-                  value={tfsaBaseReturnPct}
-                  onChange={e => setTfsaBaseReturnPct(Number(e.target.value))}
-                />
-              </div>
-              <div className="slider-group">
-                <div className="slider-header">
-                  <span>Catch-up TFSA ({data.tfsaConfig.catchup.identifier}) YoY Return</span>
-                  <span className="slider-value">{tfsaCatchupReturnPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="15"
-                  step="0.5"
-                  value={tfsaCatchupReturnPct}
-                  onChange={e => setTfsaCatchupReturnPct(Number(e.target.value))}
-                />
-              </div>
-            </>
+          ) : (
+            <div className="card metric-card" style={{ background: 'var(--color-warning-bg)', borderColor: 'var(--color-warning-border)' }}>
+              <span className="metric-label" style={{ color: 'var(--color-warning)' }}>Total Room Available</span>
+              <span className="metric-value" style={{ fontSize: '1.15rem', color: 'var(--color-warning)' }}>
+                Not configured
+              </span>
+              <span className="metric-delta" style={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                Add <code>total_room_available</code> in <code>ACTUAL_INVESTMENT_ACCOUNTS</code> to track total room.
+              </span>
+            </div>
           )}
         </div>
 
-        {/* Projection Metrics */}
-        {accountsList.length === 0 ? (
-          <div className="card" style={{ color: 'var(--color-text-secondary)', textAlign: 'center' }}>
-            No accounts found for this category.
-          </div>
-        ) : (
-          <>
-            <div className="grid-cols-3" style={{ marginBottom: '1rem' }}>
-              <div className="card metric-card">
-                <span className="metric-label">Current Total</span>
-                <span className="metric-value">
-                  ${liveSeries.totalCurrent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-              <div className="card metric-card">
-                <span className="metric-label">Halfway Projection ({currentYear + halfwayOffset})</span>
-                <span className="metric-value">
-                  ${Math.round(liveSeries.totalHalfway).toLocaleString()}
-                </span>
-              </div>
-              <div className="card metric-card">
-                <span className="metric-label">Final Projection ({currentYear + horizonYears})</span>
-                <span className="metric-value">
-                  ${Math.round(liveSeries.totalFinal).toLocaleString()}
+        {/* Yearly Limit Progress Bar */}
+        {activeGroup.yearlyMaxContribution !== null && activeGroup.yearlyMaxContribution > 0 && activeGroup.yearlyProgressPct !== null && (
+          <div className="progress-bar-wrapper" style={{ marginBottom: activeGroup.velocityChart ? '2rem' : 0 }}>
+            <div className="progress-bar-header" style={{ color: 'var(--color-success)' }}>
+              <span>Yearly Contribution Room</span>
+              <span>Limit: ${activeGroup.yearlyMaxContribution.toLocaleString()}</span>
+            </div>
+            <div className="progress-bar-track" style={{ borderColor: 'var(--color-success-border)', backgroundColor: 'rgba(16, 185, 129, 0.05)' }}>
+              <div className="progress-bar-fill" style={{ width: `${activeGroup.yearlyProgressPct * 100}%`, backgroundColor: 'var(--color-success)' }}>
+                <span className="progress-bar-amount">
+                  ${activeGroup.ytdTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
+            {activeGroup.yearlyRemaining !== null && (
+              <p style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '0.4rem', fontWeight: 600 }}>
+                ${activeGroup.yearlyRemaining.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining of $
+                {activeGroup.yearlyMaxContribution.toLocaleString()} yearly limit
+              </p>
+            )}
+          </div>
+        )}
 
-            {/* Projections Chart */}
-            <div className="card" style={{ height: '380px', position: 'relative' }}>
+        {/* YTD Contribution Velocity Chart */}
+        {activeGroup.velocityChart && (
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '1rem', fontWeight: 700 }}>
+              Contribution Velocity
+            </h3>
+            <div style={{ height: '300px', position: 'relative' }}>
               <Line
-                data={chartData}
+                data={activeGroup.velocityChart}
                 options={{
                   responsive: true,
                   maintainAspectRatio: false,
@@ -366,8 +222,109 @@ export function InvestmentProjectionsDashboard({ lastSyncTime }: InvestmentProje
                 }}
               />
             </div>
-          </>
+          </div>
         )}
+      </div>
+
+      {/* 2. Interactive Forecast Section */}
+      <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 600, fontSize: '1.35rem', marginBottom: '1rem' }}>
+        {activeGroup.groupName} — Forecast
+      </h2>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        {/* Per-account return sliders */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: activeGroup.accounts.length > 1 ? 'repeat(auto-fit, minmax(300px, 1fr))' : '1fr',
+            gap: '1.5rem',
+          }}
+        >
+          {activeGroup.accounts.map(acc => {
+            const key = `${activeGroup.groupName}::${acc.accountName}`;
+            const returnPct = overridesForGroup[acc.accountName];
+            return (
+              <div className="slider-group" key={key} style={{ marginBottom: 0 }}>
+                <div className="slider-header">
+                  <span>{acc.accountName} Expected YoY Return</span>
+                  <span className="slider-value">{returnPct}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="15"
+                  step="0.5"
+                  value={returnPct}
+                  onChange={e => setReturnOverrides(prev => ({ ...prev, [key]: Number(e.target.value) }))}
+                />
+                <div style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>
+                  Balance: ${acc.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {formatContributionBadge(acc)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Projection Metrics */}
+        <div className="grid-cols-3" style={{ marginBottom: '0.5rem' }}>
+          <div className="card metric-card">
+            <span className="metric-label">Current Total</span>
+            <span className="metric-value">
+              ${liveSeries.totalCurrent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </div>
+          <div className="card metric-card">
+            <span className="metric-label">
+              Halfway Projection ({currentYear + activeGroup.halfwayProjectionYear})
+            </span>
+            <span className="metric-value">
+              ${Math.round(liveSeries.totalHalfway).toLocaleString()}
+            </span>
+          </div>
+          <div className="card metric-card">
+            <span className="metric-label">
+              Final Projection ({currentYear + activeGroup.fullProjectionYear})
+            </span>
+            <span className="metric-value">
+              ${Math.round(liveSeries.totalFinal).toLocaleString()}
+            </span>
+          </div>
+        </div>
+
+        {/* Projections Chart */}
+        <div className="card" style={{ height: '380px', position: 'relative' }}>
+          <Line
+            data={chartData}
+            options={{
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: { color: '#cbd5e1', font: { family: "'Plus Jakarta Sans', -apple-system, sans-serif" } }
+                },
+                tooltip: {
+                  callbacks: {
+                    label: (context) => `${context.dataset.label}: $${Math.round(context.raw as number).toLocaleString()}`
+                  }
+                }
+              },
+              scales: {
+                x: {
+                  grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                  ticks: { color: '#cbd5e1', font: { family: "'Plus Jakarta Sans', -apple-system, sans-serif" } }
+                },
+                y: {
+                  grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                  ticks: {
+                    color: '#cbd5e1',
+                    font: { family: "'Plus Jakarta Sans', -apple-system, sans-serif" },
+                    callback: (val) => `$${Number(val).toLocaleString()}`
+                  }
+                }
+              }
+            }}
+          />
+        </div>
       </div>
     </>
   );
