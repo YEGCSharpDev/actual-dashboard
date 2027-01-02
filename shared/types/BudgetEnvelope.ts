@@ -4,6 +4,26 @@
  */
 
 /**
+ * Represents a single upcoming payday occurrence.
+ */
+export interface PaydayOccurrence {
+  /** ISO calendar date in YYYY-MM-DD format */
+  date: string;
+  /** Optional schedule label (e.g., earner name) */
+  label?: string;
+}
+
+/**
+ * Summary of upcoming paydays occurring cumulatively before the start of a month.
+ */
+export interface PaydaySummary {
+  /** Number of payday occurrences before the target month begins */
+  count: number;
+  /** Sorted list of upcoming payday occurrences */
+  dates: PaydayOccurrence[];
+}
+
+/**
  * Represents the health of a budget envelope for a specific month.
  * Provides data on underfunded amounts (budget goal not met) and potentially
  * underbudget/overbudget metrics (spending vs budget).
@@ -17,6 +37,8 @@ export interface EnvelopeHealth {
   overbudget: number;
   /** The total amount underbudget (budget not yet fully spent) in decimal dollars */
   underbudget: number;
+  /** Upcoming paydays cumulatively before the 1st of this month (only for future months when configured) */
+  paydaysBeforeStart?: PaydaySummary;
 }
 
 /**
