@@ -5,6 +5,13 @@
 
 A lightweight, single-process dashboard for **Actual Budget**. It features a modern, responsive **React (Vite + TypeScript)** frontend styled with a premium glassmorphic dark theme and a high-performance **Node.js (Express + SQLite3)** backend.
 
+> [!CAUTION]
+> **BREAKING CHANGE — JAN 2027 RELEASE (`.env` MIGRATION REQUIRED)**
+>
+> All legacy investment environment variables (`ACTUAL_RESP_*`, `ACTUAL_RRSP_*`, and `ACTUAL_TFSA_*`) have been **removed** and replaced by a single JSON variable: **`ACTUAL_INVESTMENT_ACCOUNTS`**.
+>
+> Before upgrading, update your `.env` (or `docker-compose` environment) using [`.env.example`](./.env.example) and the [Configuration](#configuration) section below.
+
 ---
 
 ## Functionality
