@@ -43,12 +43,22 @@ describe('parsePaydaySchedules', () => {
     const raw = JSON.stringify([
       { type: 'biweekly', startDate: '2027-02-30' }, // invalid calendar date
       { type: 'monthly', day: 0 }, // invalid day
+      { type: 'monthly', day: 'last-0-workday' }, // invalid workday offset
+      { type: 'monthly', day: 'last-99-workday' }, // out-of-range workday offset
       { type: 'semimonthly', days: [15] }, // wrong tuple length
       { type: 'daily', startDate: '2027-01-01' }, // unsupported type
       { type: 'monthly', day: 'last', label: 'Valid' },
+      { type: 'monthly', day: 'last-3-workday', holidays: ['2027-03-26', 'bad-date'], label: 'Workday' },
+      { type: 'semimonthly', days: ['first-workday', 'last-workday'], label: 'Bounds' },
+      { type: 'monthly', day: '5-workday', label: 'Fifth' },
     ]);
-    expect(parsePaydaySchedules(raw)).toEqual([{ type: 'monthly', day: 'last', label: 'Valid' }]);
-    expect(errSpy).toHaveBeenCalledTimes(4);
+    expect(parsePaydaySchedules(raw)).toEqual([
+      { type: 'monthly', day: 'last', label: 'Valid' },
+      { type: 'monthly', day: 'last-3-workday', holidays: ['2027-03-26'], label: 'Workday' },
+      { type: 'semimonthly', days: ['first-workday', 'last-workday'], label: 'Bounds' },
+      { type: 'monthly', day: '5-workday', label: 'Fifth' },
+    ]);
+    expect(errSpy).toHaveBeenCalledTimes(6);
   });
 });
 
@@ -151,6 +161,52 @@ describe('getPaydaysBeforeMonth', () => {
         { date: '2027-01-15', label: 'Partner B' },
         { date: '2027-01-31', label: 'Partner A' },
       ],
+    });
+  });
+
+  it('resolves last-3-workday across Jan, Feb, and Mar 2027 and skips holidays', () => {
+    const schedules: PaydaySchedule[] = [{ type: 'monthly', day: 'last-3-workday', label: 'Primary' }];
+
+    // Without holidays: Jan 27 (Fri 29, Thu 28, Wed 27), Feb 24 (Fri 26, Thu 25, Wed 24)
+    expect(getPaydaysBeforeMonth(schedules, '202703', new Date(2027, 0, 5))).toEqual({
+      count: 2,
+      dates: [
+        { date: '2027-01-27', label: 'Primary' },
+        { date: '2027-02-24', label: 'Primary' },
+      ],
+    });
+
+    // Mar 2027 ends Wed 31 -> Mon-Fri last 3: Wed 31, Tue 30, Mon 29
+    expect(getPaydaysBeforeMonth(schedules, '202704', new Date(2027, 2, 1))).toEqual({
+      count: 1,
+      dates: [{ date: '2027-03-29', label: 'Primary' }],
+    });
+
+    // With Easter Monday (2027-03-29) & Good Friday (2027-03-26) as holidays:
+    // Last 3 working days in Mar 2027: Wed 31, Tue 30, Thu 25
+    const holidays = new Set(['2027-03-26', '2027-03-29']);
+    expect(getPaydaysBeforeMonth(schedules, '202704', new Date(2027, 2, 1), holidays)).toEqual({
+      count: 1,
+      dates: [{ date: '2027-03-25', label: 'Primary' }],
+    });
+  });
+
+  it('resolves first-workday and adjustWeekends around statutory holidays', () => {
+    // 2027-01-01 is Friday (New Year's Day holiday) -> first working day is Mon 2027-01-04
+    const firstWorkday: PaydaySchedule[] = [{ type: 'monthly', day: 'first-workday' }];
+    const janHolidays = new Set(['2027-01-01']);
+    expect(getPaydaysBeforeMonth(firstWorkday, '202702', new Date(2027, 0, 1), janHolidays)).toEqual({
+      count: 1,
+      dates: [{ date: '2027-01-04' }],
+    });
+
+    // Good Friday 2027-03-26: numeric day 26 with adjustWeekends shifts back to Thu 2027-03-25
+    const adjusted: PaydaySchedule[] = [
+      { type: 'monthly', day: 26, adjustWeekends: true, holidays: ['2027-03-26'] },
+    ];
+    expect(getPaydaysBeforeMonth(adjusted, '202704', new Date(2027, 2, 1))).toEqual({
+      count: 1,
+      dates: [{ date: '2027-03-25' }],
     });
   });
 });

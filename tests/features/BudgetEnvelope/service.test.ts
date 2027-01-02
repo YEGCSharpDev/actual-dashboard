@@ -128,5 +128,29 @@ describe('BudgetEnvelope Service', () => {
         ],
       });
     });
+
+    it('should pass fetched holiday dates when computing last-3-workday paydays', async () => {
+      const queryMock = vi.mocked(mockDbClient.query);
+      queryMock.mockResolvedValueOnce([]);
+
+      const getHolidayDates = vi.fn().mockResolvedValue(new Set(['2027-03-26', '2027-03-29']));
+      const holidayService = new BudgetEnvelopeService(
+        mockDbClient,
+        [{ type: 'monthly', day: 'last-3-workday', label: 'Primary' }],
+        () => new Date(2027, 2, 1),
+        { getHolidayDates }
+      );
+
+      const result = await holidayService.getEnvelopeHealth('2027-03');
+
+      expect(getHolidayDates).toHaveBeenCalledTimes(1);
+      expect(getHolidayDates).toHaveBeenCalledWith([2027]);
+      expect(result[0].paydaysBeforeStart).toBeUndefined();
+      // Mar 2027 with Good Friday (Mar 26) and Easter Monday (Mar 29) skipped -> Mar 25
+      expect(result[1].paydaysBeforeStart).toEqual({
+        count: 1,
+        dates: [{ date: '2027-03-25', label: 'Primary' }],
+      });
+    });
   });
 });

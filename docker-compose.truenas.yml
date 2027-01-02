@@ -33,8 +33,11 @@ services:
       - ACTUAL_ENCRYPTION_PASSWORD=your-optional-encryption-password
       
       # 2. Tracking Categories (JSON string arrays)
-      # Optional: Payday schedules for Future Envelope Health countdowns (weekly, biweekly, semimonthly, monthly)
-      # - ACTUAL_PAYDAYS='[{"type":"biweekly","startDate":"2027-01-08","label":"Primary"}]'
+      # Optional: Payday schedules for Future Envelope Health countdowns (weekly, biweekly, semimonthly, monthly, last-3-workday)
+      # - ACTUAL_PAYDAYS='[{"type":"monthly","day":"last-3-workday","label":"Primary"}]'
+      # Optional: Canadian stat holidays via canada-holidays.ca (falls back to Mon-Fri if unset or unreachable)
+      # - ACTUAL_HOLIDAY_PROVINCE=AB
+      # - ACTUAL_HOLIDAY_INCLUDE_OPTIONAL=false
       # Must match the category names exactly as defined in your Actual budget.
       # Specify investment accounts to track:
       - ACTUAL_TFSA_TRACKING=["⛱️🍸ATB TFSA", "⛱️🍸Wealthsimple TFSA"]

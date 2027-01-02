@@ -1,12 +1,18 @@
 import type { PaydayOccurrence, PaydaySummary } from '../../types/BudgetEnvelope.js';
 
-export type DayOfMonth = number | 'last';
+export type WorkdaySpec =
+  | 'last-workday'
+  | 'first-workday'
+  | `last-${number}-workday`
+  | `${number}-workday`;
+
+export type DayOfMonth = number | 'last' | WorkdaySpec;
 
 export type PaydaySchedule =
   | { type: 'weekly'; startDate: string; label?: string }
   | { type: 'biweekly'; startDate: string; label?: string }
-  | { type: 'semimonthly'; days: [DayOfMonth, DayOfMonth]; adjustWeekends?: boolean; label?: string }
-  | { type: 'monthly'; day: DayOfMonth; adjustWeekends?: boolean; label?: string };
+  | { type: 'semimonthly'; days: [DayOfMonth, DayOfMonth]; adjustWeekends?: boolean; holidays?: string[]; label?: string }
+  | { type: 'monthly'; day: DayOfMonth; adjustWeekends?: boolean; holidays?: string[]; label?: string };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -15,6 +21,10 @@ interface CalendarDate {
   month: number; // 1-12
   day: number; // 1-31
 }
+
+type ParsedWorkdaySpec =
+  | { direction: 'start'; offset: number }
+  | { direction: 'end'; offset: number };
 
 function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -57,16 +67,45 @@ function parseTargetMonth(raw: string): { year: number; month: number } | null {
   return { year, month };
 }
 
-function adjustWeekendToFriday(dayNum: number): number {
+function parseWorkdaySpec(value: string): ParsedWorkdaySpec | null {
+  if (value === 'last-workday') return { direction: 'end', offset: 1 };
+  if (value === 'first-workday') return { direction: 'start', offset: 1 };
+
+  const lastMatch = /^last-(\d+)-workday$/.exec(value);
+  if (lastMatch) {
+    const offset = Number(lastMatch[1]);
+    if (offset >= 1 && offset <= 23) return { direction: 'end', offset };
+    return null;
+  }
+
+  const startMatch = /^(\d+)-workday$/.exec(value);
+  if (startMatch) {
+    const offset = Number(startMatch[1]);
+    if (offset >= 1 && offset <= 23) return { direction: 'start', offset };
+    return null;
+  }
+
+  return null;
+}
+
+function isWorkingDay(dayNum: number, holidayDates: ReadonlySet<string>): boolean {
   const weekday = new Date(dayNum * MS_PER_DAY).getUTCDay(); // 0 = Sun, 6 = Sat
-  if (weekday === 6) return dayNum - 1;
-  if (weekday === 0) return dayNum - 2;
-  return dayNum;
+  if (weekday === 0 || weekday === 6) return false;
+  if (holidayDates.size === 0) return true;
+  return !holidayDates.has(formatIsoDate(fromDayNum(dayNum)));
 }
 
 function isValidDayOfMonth(value: unknown): value is DayOfMonth {
   if (value === 'last') return true;
+  if (typeof value === 'string') return parseWorkdaySpec(value) !== null;
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 31;
+}
+
+function parseHolidaysArray(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return undefined;
+  const valid = raw.filter((item): item is string => typeof item === 'string' && parseIsoDate(item) !== null);
+  return valid.length > 0 ? valid : undefined;
 }
 
 function validateSchedule(raw: unknown): PaydaySchedule | null {
@@ -76,6 +115,7 @@ function validateSchedule(raw: unknown): PaydaySchedule | null {
   const obj = raw as Record<string, unknown>;
   const label = typeof obj.label === 'string' && obj.label.trim().length > 0 ? obj.label.trim() : undefined;
   const adjustWeekends = typeof obj.adjustWeekends === 'boolean' ? obj.adjustWeekends : undefined;
+  const holidays = parseHolidaysArray(obj.holidays);
 
   if (obj.type === 'weekly' || obj.type === 'biweekly') {
     if (typeof obj.startDate !== 'string' || !parseIsoDate(obj.startDate)) {
@@ -94,6 +134,7 @@ function validateSchedule(raw: unknown): PaydaySchedule | null {
     }
     const schedule: PaydaySchedule = { type: 'semimonthly', days: [d1, d2] };
     if (adjustWeekends !== undefined) schedule.adjustWeekends = adjustWeekends;
+    if (holidays) schedule.holidays = holidays;
     if (label) schedule.label = label;
     return schedule;
   }
@@ -104,6 +145,7 @@ function validateSchedule(raw: unknown): PaydaySchedule | null {
     }
     const schedule: PaydaySchedule = { type: 'monthly', day: obj.day };
     if (adjustWeekends !== undefined) schedule.adjustWeekends = adjustWeekends;
+    if (holidays) schedule.holidays = holidays;
     if (label) schedule.label = label;
     return schedule;
   }
@@ -147,15 +189,67 @@ export function parsePaydaySchedules(raw: string | undefined): PaydaySchedule[] 
   return valid;
 }
 
-function resolveDayOfMonth(year: number, month: number, spec: DayOfMonth): number {
+function getWorkingDaysInMonth(year: number, month: number, holidayDates: ReadonlySet<string>): number[] {
   const maxDay = daysInMonth(year, month);
-  return spec === 'last' ? maxDay : Math.min(spec, maxDay);
+  const result: number[] = [];
+  for (let day = 1; day <= maxDay; day += 1) {
+    const dn = toDayNum({ year, month, day });
+    if (isWorkingDay(dn, holidayDates)) {
+      result.push(dn);
+    }
+  }
+  return result;
+}
+
+function resolveDayOfMonthToDayNum(
+  year: number,
+  month: number,
+  spec: DayOfMonth,
+  adjustWeekends: boolean,
+  holidayDates: ReadonlySet<string>
+): number | null {
+  if (typeof spec === 'string' && spec !== 'last') {
+    const workdaySpec = parseWorkdaySpec(spec);
+    if (!workdaySpec) return null;
+    const workingDays = getWorkingDaysInMonth(year, month, holidayDates);
+    if (workingDays.length === 0) return null;
+    if (workdaySpec.direction === 'start') {
+      const idx = Math.min(workdaySpec.offset - 1, workingDays.length - 1);
+      return workingDays[idx];
+    }
+    const idx = Math.max(0, workingDays.length - workdaySpec.offset);
+    return workingDays[idx];
+  }
+
+  const maxDay = daysInMonth(year, month);
+  let candidate = toDayNum({ year, month, day: spec === 'last' ? maxDay : Math.min(spec, maxDay) });
+  if (adjustWeekends) {
+    while (!isWorkingDay(candidate, holidayDates)) {
+      candidate -= 1;
+    }
+  }
+  return candidate;
+}
+
+function mergeHolidays(
+  externalHolidays: ReadonlySet<string> | undefined,
+  scheduleHolidays: string[] | undefined
+): ReadonlySet<string> {
+  if (!scheduleHolidays || scheduleHolidays.length === 0) {
+    return externalHolidays ?? new Set<string>();
+  }
+  const merged = new Set<string>(externalHolidays);
+  for (const date of scheduleHolidays) {
+    merged.add(date);
+  }
+  return merged;
 }
 
 function collectSchedulePaydays(
   schedule: PaydaySchedule,
   startDayNum: number,
-  endExclusiveDayNum: number
+  endExclusiveDayNum: number,
+  externalHolidays: ReadonlySet<string> | undefined
 ): PaydayOccurrence[] {
   const dayNums = new Set<number>();
 
@@ -169,20 +263,24 @@ function collectSchedulePaydays(
       dayNums.add(current);
     }
   } else {
+    const holidayDates = mergeHolidays(externalHolidays, schedule.holidays);
     const startCal = fromDayNum(startDayNum);
     const endCal = fromDayNum(endExclusiveDayNum);
     const specs: DayOfMonth[] = schedule.type === 'monthly' ? [schedule.day] : schedule.days;
 
-    // Include endCal's month so a payday on the 1st shifted back from a weekend lands in [start, end)
+    // Include endCal's month so a payday on the 1st shifted back from a weekend/holiday lands in [start, end)
     let year = startCal.year;
     let month = startCal.month;
     while (year < endCal.year || (year === endCal.year && month <= endCal.month)) {
       for (const spec of specs) {
-        let candidate = toDayNum({ year, month, day: resolveDayOfMonth(year, month, spec) });
-        if (schedule.adjustWeekends) {
-          candidate = adjustWeekendToFriday(candidate);
-        }
-        if (candidate >= startDayNum && candidate < endExclusiveDayNum) {
+        const candidate = resolveDayOfMonthToDayNum(
+          year,
+          month,
+          spec,
+          Boolean(schedule.adjustWeekends),
+          holidayDates
+        );
+        if (candidate !== null && candidate >= startDayNum && candidate < endExclusiveDayNum) {
           dayNums.add(candidate);
         }
       }
@@ -210,7 +308,8 @@ function collectSchedulePaydays(
 export function getPaydaysBeforeMonth(
   schedules: PaydaySchedule[],
   targetMonthYYYYMM: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  externalHolidays?: ReadonlySet<string>
 ): PaydaySummary | undefined {
   if (schedules.length === 0) return undefined;
 
@@ -230,7 +329,7 @@ export function getPaydaysBeforeMonth(
 
   const dates: PaydayOccurrence[] = [];
   for (const schedule of schedules) {
-    dates.push(...collectSchedulePaydays(schedule, todayDayNum, monthStartDayNum));
+    dates.push(...collectSchedulePaydays(schedule, todayDayNum, monthStartDayNum, externalHolidays));
   }
 
   dates.sort((a, b) => {

@@ -24,8 +24,24 @@ export const parseSyncIntervalMinutes = (val: string | undefined, defaultMinutes
   return Math.max(1, parsed);
 };
 
+const CANADIAN_PROVINCES = new Set([
+  'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT',
+]);
+
+export const parseCanadianProvince = (val: string | undefined): string | null => {
+  const clean = cleanEnvString(val).toUpperCase();
+  if (!clean) return null;
+  if (!CANADIAN_PROVINCES.has(clean)) {
+    console.warn(`Invalid ACTUAL_HOLIDAY_PROVINCE "${val}". Expected one of: ${Array.from(CANADIAN_PROVINCES).join(', ')}. Ignoring.`);
+    return null;
+  }
+  return clean;
+};
+
 export const syncIntervalMinutes = parseSyncIntervalMinutes(process.env.ACTUAL_SYNC_INTERVAL_MINUTES, 60);
 export const paydaySchedules = parsePaydaySchedules(process.env.ACTUAL_PAYDAYS);
+export const holidayProvince = parseCanadianProvince(process.env.ACTUAL_HOLIDAY_PROVINCE);
+export const holidayIncludeOptional = cleanEnvString(process.env.ACTUAL_HOLIDAY_INCLUDE_OPTIONAL).toLowerCase() === 'true';
 
 const respConfig: StandardProjectionConfig = {
   identifier: cleanEnvString(process.env.ACTUAL_RESP_IDENTIFIER, 'RESP'),
